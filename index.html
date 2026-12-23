@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HHH &amp; MS Payroll System — PaperlessGo</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- Google Identity Services for Google Sign-In -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- jsPDF + autoTable for separate per-employee PDF downloads -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
+</head>
+<body>
+  <!-- Auth Gate -->
+  <div id="authGate" class="auth-gate hidden">
+    <div class="auth-card">
+      <div class="brand-badge">PGO</div>
+      <h1>HHH &amp; MS Payroll</h1>
+      <p class="muted">Internal multi-user payroll platform backed by private yearly Google Sheets &amp; Drive.</p>
+      <div id="googleBtnContainer" class="gsi-wrap"></div>
+      <div id="demoAuthBox" class="demo-auth hidden">
+        <p class="tiny muted">Running in <strong>Local Demo Mode</strong> (no Apps Script URL configured yet).</p>
+        <div style="margin: 0.6rem 0;">
+          <label class="tiny muted" for="demoCompanyScope" style="display:block;margin-bottom:0.25rem;">Demo Login Company Access</label>
+          <select id="demoCompanyScope" class="input input-sm" style="max-width:260px;margin:0 auto;">
+            <option value="BOTH">Both Companies (Admin / Dual)</option>
+            <option value="HHH">HHH Distribution LLC Only</option>
+            <option value="MS">MS Produce Corp Only</option>
+          </select>
+        </div>
+        <div class="row gap-sm wrap center">
+          <button class="btn btn-primary" data-demo-role="ADMIN">Enter as Admin</button>
+          <button class="btn btn-sky" data-demo-role="APPROVER">Enter as Approver</button>
+          <button class="btn btn-soft" data-demo-role="CHECKER">Enter as Checker</button>
+          <button class="btn btn-soft" data-demo-role="MAKER">Enter as Maker</button>
+        </div>
+      </div>
+      <p id="authError" class="error-text"></p>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-dot">PGO</span>
+        <div>
+          <div class="brand-title">HHH &amp; MS Payroll</div>
+          <div class="brand-sub">PaperlessGo Ops</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-view="dashboard">Dashboard &amp; Cycles</button>
+        <button class="nav-item" data-view="employees">Employees</button>
+        <button class="nav-item" data-view="timesheet">Timesheet Editor</button>
+        <button class="nav-item" data-view="payroll">Payroll &amp; Splits</button>
+        <button class="nav-item" data-view="reports">Timecard Reports</button>
+        <button class="nav-item" data-view="leaveReports">Leave Reports</button>
+        <button class="nav-item" data-view="approvals">
+          Approvals &amp; Audit
+          <span id="pendingBadge" class="badge-count hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="rules">Rules &amp; Setup</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="tiny muted" id="userLabel">Signed out</div>
+        <div class="row gap-xs mt-xs">
+          <select id="yearSelector" class="input input-sm" title="Database Year"></select>
+          <button id="signOutBtn" class="btn btn-sm btn-soft">Sign out</button>
+        </div>
+        <div id="modePill" class="mode-pill">DEMO MODE</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2 id="pageTitle">Dashboard &amp; Cycles</h2>
+          <div id="activeCycleBar" class="tiny muted">No cycle selected</div>
+        </div>
+        <div class="row gap-sm wrap">
+          <select id="companyFilter" class="input input-sm">
+            <option value="ALL">All Companies</option>
+            <option value="HHH">HHH Distribution LLC</option>
+            <option value="MS">MS Produce Corp</option>
+          </select>
+          <button id="saveCycleBtn" class="btn btn-primary btn-sm hidden">Save Cycle</button>
+        </div>
+      </header>
+
+      <div id="toast" class="toast hidden"></div>
+      <section id="viewContainer" class="view-container"></section>
+    </main>
+  </div>
+
+  <!-- Shared Modal -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">Edit</h3>
+        <button id="modalCloseBtn" class="btn-icon" aria-label="Close">&times;</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFoot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <!-- Modular Frontend Scripts (order matters) -->
+  <script src="js/config.js"></script>
+  <script src="js/demoData.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/rulesEngine.js"></script>
+  <script src="js/csvParser.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/reports/pdfExport.js"></script>
+  <script src="js/views/dashboard.js"></script>
+  <script src="js/views/employees.js"></script>
+  <script src="js/views/timesheet.js"></script>
+  <script src="js/views/payroll.js"></script>
+  <script src="js/views/approvals.js"></script>
+  <script src="js/views/reports.js"></script>
+  <script src="js/views/leaveReports.js"></script>
+  <script src="js/views/rules.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
