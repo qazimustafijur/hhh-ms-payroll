@@ -1,6 +1,7 @@
 /**
  * js/views/rules.js
- * Admin Rules & Yearly Database Setup panel.
+ * Admin Rules, User & Role Management (add/edit/remove Maker, Checker, Approver, Admin),
+ * and Yearly Database Setup panel.
  */
 window.Views = window.Views || {};
 window.Views.rules = function (container) {
@@ -8,8 +9,83 @@ window.Views.rules = function (container) {
   const f = window.Fmt;
   const isAdmin = window.Auth.hasRole('ADMIN');
   const r = st.rules || {};
+  const users = st.users || [];
 
   container.innerHTML = `
+    ${isAdmin ? `
+      <div class="card mb-sm">
+        <div class="row between wrap gap-sm mb-sm">
+          <div>
+            <h3 class="card-title" style="margin:0;">Users &amp; Role Access (Maker / Checker / Approver / Admin)</h3>
+            <div class="tiny muted">Synced directly with the private <code>Users_Roles</code> tab. Set company scope to <code>HHH</code>, <code>MS</code>, or <code>BOTH</code>.</div>
+          </div>
+        </div>
+
+        <div class="form-grid mb-sm" style="padding:10px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;">
+          <div class="field"><label>Google Email</label><input id="uEmail" type="email" class="input input-sm" placeholder="person@gmail.com" /></div>
+          <div class="field"><label>Full Name</label><input id="uName" type="text" class="input input-sm" placeholder="e.g. Rahim Ahmed" /></div>
+          <div class="field">
+            <label>Role</label>
+            <select id="uRole" class="input input-sm">
+              <option value="MAKER">MAKER</option>
+              <option value="CHECKER">CHECKER</option>
+              <option value="APPROVER">APPROVER</option>
+              <option value="ADMIN">ADMIN</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Company Access</label>
+            <select id="uScope" class="input input-sm">
+              <option value="HHH">HHH Only</option>
+              <option value="MS">MS Only</option>
+              <option value="BOTH">BOTH (HHH &amp; MS)</option>
+            </select>
+          </div>
+          <div class="field" style="justify-content:flex-end;">
+            <button id="addUserBtn" class="btn btn-primary btn-sm">+ Add / Update User</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Email</th><th>Name</th><th>Role</th><th>Company Scope</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+              ${users.length ? users.map(u => `
+                <tr>
+                  <td><strong>${f.esc(u.email)}</strong></td>
+                  <td>${f.esc(u.name)}</td>
+                  <td>
+                    <select class="input input-sm" data-u-role="${f.esc(u.email)}">
+                      ${['MAKER', 'CHECKER', 'APPROVER', 'ADMIN'].map(rl => `<option value="${rl}" ${u.role === rl ? 'selected' : ''}>${rl}</option>`).join('')}
+                    </select>
+                  </td>
+                  <td>
+                    <select class="input input-sm" data-u-scope="${f.esc(u.email)}">
+                      ${['HHH', 'MS', 'BOTH'].map(sc => `<option value="${sc}" ${u.companyScope === sc ? 'selected' : ''}>${sc}</option>`).join('')}
+                    </select>
+                  </td>
+                  <td>
+                    <label class="tiny" style="cursor:pointer;">
+                      <input type="checkbox" data-u-active="${f.esc(u.email)}" ${u.active ? 'checked' : ''} /> ${u.active ? 'Active' : 'Disabled'}
+                    </label>
+                  </td>
+                  <td>
+                    <button class="btn btn-danger btn-sm" data-u-del="${f.esc(u.email)}">Remove</button>
+                  </td>
+                </tr>`).join('') : `<tr><td colspan="6" class="muted">No users loaded yet. Add a user above.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : `
+      <div class="card mb-sm">
+        <h3 class="card-title">Users &amp; Role Access</h3>
+        <p class="tiny muted">Only <strong>Admin</strong> can add, edit, or remove Maker / Checker / Approver accounts.</p>
+      </div>
+    `}
+
     <div class="card mb-sm">
       <h3 class="card-title">Global Payroll &amp; Attendance Rules</h3>
       <div class="form-grid">
@@ -38,6 +114,50 @@ window.Views.rules = function (container) {
     ` : ''}
   `;
 
+  // Add / Update User
+  document.getElementById('addUserBtn')?.addEventListener('click', async () => {
+    const email = document.getElementById('uEmail').value.trim().toLowerCase();
+    const name = document.getElementById('uName').value.trim();
+    const role = document.getElementById('uRole').value;
+    const companyScope = document.getElementById('uScope').value;
+    if (!email || !email.includes('@')) return f.toast('Enter a valid Google email.', true);
+    try {
+      await window.API.call('saveUser', { email, name, role, companyScope, active: true });
+      await window.App.refreshBootstrap();
+      f.toast(`Saved ${email} as ${role} (${companyScope}).`);
+    } catch (e) { f.toast(e.message, true); }
+  });
+
+  // Inline update Role / Company Scope / Active
+  const updateUserInline = async (email) => {
+    const existing = users.find(u => u.email === email);
+    if (!existing) return;
+    const role = document.querySelector(`[data-u-role="${CSS.escape(email)}"]`)?.value || existing.role;
+    const companyScope = document.querySelector(`[data-u-scope="${CSS.escape(email)}"]`)?.value || existing.companyScope;
+    const active = document.querySelector(`[data-u-active="${CSS.escape(email)}"]`)?.checked ?? existing.active;
+    try {
+      await window.API.call('saveUser', { email, name: existing.name, role, companyScope, active });
+      await window.App.refreshBootstrap();
+      f.toast(`Updated ${email}.`);
+    } catch (e) { f.toast(e.message, true); }
+  };
+
+  document.querySelectorAll('[data-u-role]').forEach(el => el.addEventListener('change', () => updateUserInline(el.dataset.uRole)));
+  document.querySelectorAll('[data-u-scope]').forEach(el => el.addEventListener('change', () => updateUserInline(el.dataset.uScope)));
+  document.querySelectorAll('[data-u-active]').forEach(el => el.addEventListener('change', () => updateUserInline(el.dataset.uActive)));
+
+  document.querySelectorAll('[data-u-del]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const email = btn.dataset.uDel;
+      if (!confirm(`Remove ${email} from Users_Roles?`)) return;
+      try {
+        await window.API.call('deleteUser', { email });
+        await window.App.refreshBootstrap();
+        f.toast(`Removed ${email}.`);
+      } catch (e) { f.toast(e.message, true); }
+    });
+  });
+
   document.getElementById('saveRulesBtn')?.addEventListener('click', async () => {
     try {
       await window.API.call('saveRules', {
@@ -57,14 +177,25 @@ window.Views.rules = function (container) {
   });
 
   document.getElementById('initYearBtn')?.addEventListener('click', async () => {
-    const yr = document.getElementById('newYearInput').value;
+    const yr = String(document.getElementById('newYearInput').value || '').trim();
+    if (!/^\d{4}$/.test(yr)) return f.toast('Enter a valid 4-digit year (e.g. 2027).', true);
     try {
       if (st.isDemoMode) {
-        if (!st.years.includes(String(yr))) st.years.push(String(yr));
-        return f.toast(`Demo mode: Year ${yr} added.`);
+        if (!st.years.includes(yr)) st.years.push(yr);
+        st.years.sort();
+        const ys = document.getElementById('yearSelector');
+        if (ys) ys.innerHTML = st.years.map(y => `<option value="${y}" ${y === st.year ? 'selected' : ''}>${y}</option>`).join('');
+        return f.toast(`Demo mode: Year ${yr} added to dropdown.`);
       }
-      await window.API.call('initYear', { year: yr });
-      f.toast(`Year ${yr} database spreadsheet initialized.`);
+      const res = await window.API.call('initYear', { year: yr });
+      if (!st.years.includes(yr)) st.years.push(yr);
+      st.years.sort();
+      const ys = document.getElementById('yearSelector');
+      if (ys) ys.innerHTML = st.years.map(y => `<option value="${y}" ${y === st.year ? 'selected' : ''}>${y}</option>`).join('');
+      await window.App.refreshBootstrap();
+      f.toast(res && res.status === 'ALREADY_EXISTS'
+        ? `Year ${yr} already exists — added to dropdown.`
+        : `Year ${yr} database spreadsheet initialized and added to dropdown.`);
     } catch (e) { f.toast(e.message, true); }
   });
 };
