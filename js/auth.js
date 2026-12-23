@@ -1,8 +1,12 @@
 /**
  * js/auth.js
  * Google Sign-In handler & role/company-scope checking helpers.
+ * Persists active Google ID token in sessionStorage across refreshes (until expired or Sign out).
  */
 window.Auth = {
+  TOKEN_KEY: 'pgo_payroll_id_token',
+  USER_KEY: 'pgo_payroll_user',
+
   hasRole(minRole) {
     const level = window.APP_CONFIG.ROLE_LEVEL[window.AppState.user?.role] || 0;
     return level >= (window.APP_CONFIG.ROLE_LEVEL[minRole] || 99);
@@ -22,11 +26,31 @@ window.Auth = {
     return String(u.companyScope || '').toUpperCase() === String(company || '').toUpperCase();
   },
 
+  isTokenValid(token) {
+    try {
+      const part = String(token || '').split('.')[1];
+      if (!part) return false;
+      const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(b64));
+      return payload.exp && (payload.exp * 1000) > Date.now() + 15000;
+    } catch (e) {
+      return false;
+    }
+  },
+
   init() {
     const gate = document.getElementById('authGate');
     gate.classList.remove('hidden');
 
     if (window.AppState.isDemoMode) {
+      const savedUser = sessionStorage.getItem(this.USER_KEY);
+      if (savedUser) {
+        try {
+          window.AppState.user = JSON.parse(savedUser);
+          window.App.enterApp();
+          return;
+        } catch (e) { sessionStorage.removeItem(this.USER_KEY); }
+      }
       document.getElementById('demoAuthBox').classList.remove('hidden');
       document.querySelectorAll('[data-demo-role]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -39,13 +63,32 @@ window.Auth = {
             role,
             companyScope
           };
+          sessionStorage.setItem(this.USER_KEY, JSON.stringify(window.AppState.user));
           window.App.enterApp();
         });
       });
       return;
     }
 
-    // Production Google Identity Services
+    // Production: restore saved Google Sign-In session on refresh if token is not expired
+    const savedToken = sessionStorage.getItem(this.TOKEN_KEY);
+    if (savedToken && this.isTokenValid(savedToken)) {
+      window.AppState.idToken = savedToken;
+      window.App.enterApp().catch(err => {
+        sessionStorage.removeItem(this.TOKEN_KEY);
+        window.AppState.idToken = null;
+        document.getElementById('authError').textContent = err.message;
+        this.renderGoogleButton();
+      });
+      return;
+    } else if (savedToken) {
+      sessionStorage.removeItem(this.TOKEN_KEY);
+    }
+
+    this.renderGoogleButton();
+  },
+
+  renderGoogleButton() {
     const tryRender = () => {
       if (window.google?.accounts?.id && window.APP_CONFIG.GOOGLE_CLIENT_ID) {
         google.accounts.id.initialize({
@@ -53,8 +96,11 @@ window.Auth = {
           callback: async (resp) => {
             try {
               window.AppState.idToken = resp.credential;
+              sessionStorage.setItem(this.TOKEN_KEY, resp.credential);
               await window.App.enterApp();
             } catch (e) {
+              sessionStorage.removeItem(this.TOKEN_KEY);
+              window.AppState.idToken = null;
               document.getElementById('authError').textContent = e.message;
             }
           }
@@ -70,11 +116,14 @@ window.Auth = {
   },
 
   signOut() {
+    sessionStorage.removeItem(this.TOKEN_KEY);
+    sessionStorage.removeItem(this.USER_KEY);
     window.AppState.user = null;
     window.AppState.idToken = null;
     window.AppState.activeCycle = null;
     window.AppState.pendingImportPreview = null;
     document.getElementById('appShell').classList.add('hidden');
     document.getElementById('authGate').classList.remove('hidden');
+    if (!window.AppState.isDemoMode) this.renderGoogleButton();
   }
 };
