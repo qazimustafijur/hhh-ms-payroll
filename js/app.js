@@ -57,6 +57,7 @@ window.App = {
     st.pendingChanges = data.pendingChanges || [];
     st.loans = data.loans || [];
     st.leaveLedger = data.leaveLedger || [];
+    st.users = data.users || [];
     st.auditLog = data.auditLog || [];
     st.reportShowCalc = st.rules.show_exec_calc_default !== false;
 

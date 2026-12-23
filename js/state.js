@@ -17,6 +17,7 @@ window.AppState = {
   pendingChanges: [],
   loans: [],
   leaveLedger: [],
+  users: [],
   auditLog: [],
   reportShowCalc: true,
   isDemoMode: !window.APP_CONFIG.API_URL

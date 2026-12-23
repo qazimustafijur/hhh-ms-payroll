@@ -40,6 +40,7 @@ window.API = {
           pendingChanges: db.pendingChanges.filter(r => inScope(r.company)),
           loans: db.loans.filter(l => inScope(l.Company)),
           leaveLedger: (db.leaveLedger || []).filter(l => inScope(l.Company)),
+          users: u.role === 'ADMIN' ? (db.users || []).slice() : [],
           auditLog: db.auditLog.slice()
         };
       case 'submitEmployeeChange': {
@@ -180,6 +181,25 @@ window.API = {
         if (db.cycleDetails[p.cycleId]) db.cycleDetails[p.cycleId].status = p.status;
         db.auditLog.unshift({ Timestamp: new Date().toISOString(), UserEmail: u.email, Role: u.role, EntityType: 'CYCLE', EntityID: p.cycleId, Action: 'STATUS_' + p.status, OldValue: '', NewValue: p.status, Reason: p.note || '' });
         return { cycleId: p.cycleId, status: p.status };
+      }
+      case 'saveUser': {
+        if (u.role !== 'ADMIN') throw new Error('Admin role required.');
+        const email = String(p.email || '').trim().toLowerCase();
+        if (!email || !email.includes('@')) throw new Error('Valid email is required.');
+        db.users = db.users || [];
+        const obj = { email, name: p.name || email.split('@')[0], role: p.role || 'MAKER', companyScope: p.companyScope || 'BOTH', active: p.active !== false, updatedAt: new Date().toISOString() };
+        const i = db.users.findIndex(x => x.email === email);
+        if (i >= 0) db.users[i] = obj;
+        else db.users.push(obj);
+        db.auditLog.unshift({ Timestamp: new Date().toISOString(), UserEmail: u.email, Role: u.role, EntityType: 'USER_ROLE', EntityID: email, Action: i >= 0 ? 'UPDATE' : 'CREATE', OldValue: '', NewValue: `${obj.role} (${obj.companyScope})`, Reason: 'Admin UI' });
+        return obj;
+      }
+      case 'deleteUser': {
+        if (u.role !== 'ADMIN') throw new Error('Admin role required.');
+        const email = String(p.email || '').trim().toLowerCase();
+        db.users = (db.users || []).filter(x => x.email !== email);
+        db.auditLog.unshift({ Timestamp: new Date().toISOString(), UserEmail: u.email, Role: u.role, EntityType: 'USER_ROLE', EntityID: email, Action: 'DELETE', OldValue: email, NewValue: '', Reason: 'Admin UI' });
+        return { email, status: 'DELETED' };
       }
       case 'saveRules':
         db.rules = Object.assign({}, db.rules, p.rules);
