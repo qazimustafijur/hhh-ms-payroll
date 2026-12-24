@@ -67,7 +67,9 @@ window.CsvParser = {
       const clockOut = String(r[iOut] || '').trim();
       let status = 'Present';
       if (/absent/i.test(abn) || (!clockIn && !clockOut)) status = 'Absent';
-      else if (/miss/i.test(abn) || !clockIn || !clockOut) status = 'Missed Punch';
+      else if (!clockIn && clockOut) status = 'In Punch Miss';
+      else if (clockIn && !clockOut) status = 'Out Punch Miss';
+      else if (/miss/i.test(abn)) status = 'Missed Punch';
 
       out.push({
         empId: emp ? emp.empId : (pid || 'UNMAPPED'),

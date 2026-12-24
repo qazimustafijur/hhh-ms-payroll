@@ -114,7 +114,15 @@ window.API = {
             const detail = db.cycleDetails[req.newData.cycleId];
             if (detail) {
               const stamped = (req.newData.rows || []).map(r => Object.assign({}, r, { approvedBy: u.email, approvedAt: req.reviewedAt }));
-              detail.timecards = (detail.timecards || []).concat(stamped);
+              const merged = (detail.timecards || []).slice();
+              const byKey = {};
+              merged.forEach((x, idx) => { byKey[String(x.empId) + '|' + String(x.date)] = idx; });
+              stamped.forEach(r => {
+                const k = String(r.empId) + '|' + String(r.date);
+                if (byKey[k] !== undefined) merged[byKey[k]] = r;
+                else { byKey[k] = merged.length; merged.push(r); }
+              });
+              detail.timecards = merged;
               if (window.AppState.activeCycle && window.AppState.activeCycle.cycleId === req.newData.cycleId) {
                 window.AppState.activeCycle.timecards = JSON.parse(JSON.stringify(detail.timecards));
               }
@@ -137,7 +145,26 @@ window.API = {
         db.cycleDetails[id] = {
           cycleId: id, company: p.company, periodType: p.periodType || 'biweekly',
           startDate: p.startDate, endDate: p.endDate, payDate: p.payDate || '',
-          status: 'DRAFT', createdBy: u.email, timecards: [], payrollOverrides: {}
+          status: 'DRAFT', createdBy: u.email,
+          timecards: (() => {
+            const out = [];
+            const s = new Date(p.startDate + 'T12:00:00');
+            const e = new Date(p.endDate + 'T12:00:00');
+            const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            const dates = [];
+            for (let cur = new Date(s); cur <= e && dates.length <= 31; cur.setDate(cur.getDate() + 1)) {
+              dates.push({ iso: `${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}-${String(cur.getDate()).padStart(2,'0')}`, day: days[cur.getDay()] });
+            }
+            db.employees.filter(emp => emp.company === p.company && emp.status === 'Active').forEach(emp => {
+              const noPunch = /management|home\s*office/i.test(String(emp.designation || '')) || /home\s*office/i.test(String(emp.remarks || '')) || Boolean(emp.exceptionFlags && emp.exceptionFlags.noPunchRequired);
+              dates.forEach(d => {
+                const isOff = Boolean(emp.schedule && emp.schedule[d.day] && emp.schedule[d.day].off);
+                out.push({ empId: emp.empId, fullName: emp.fullName, company: emp.company, date: d.iso, shiftType: emp.shiftType || 'Day', clockIn: '', clockOut: '', status: isOff ? 'OFF' : (noPunch ? 'Present' : 'Absent'), ptoMin: 0, slMin: 0, lwpMin: 0, remarks: isOff ? 'Scheduled OFF' : (noPunch ? 'No punch required' : 'Default Absent (awaiting CSV)') });
+              });
+            });
+            return out;
+          })(),
+          payrollOverrides: {}
         };
         return { cycleId: id, status: 'DRAFT' };
       }

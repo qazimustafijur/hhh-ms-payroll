@@ -36,6 +36,14 @@ window.Fmt = {
     const r = abs % 60;
     return `${sign}${String(h).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
   },
+  dateWithDay(iso) {
+    if (!iso) return '';
+    const m = String(iso).match(/(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return String(iso);
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+    const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
+    return `${m[2]}-${m[3]}-${m[1]} (${day})`;
+  },
   esc(str) {
     return String(str ?? '').replace(/[&<>"']/g, s => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'

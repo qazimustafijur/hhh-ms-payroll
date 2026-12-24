@@ -36,10 +36,24 @@ window.RulesEngine = {
     const inMin = this.parseTimeToMin(row.clockIn);
     let outMin = this.parseTimeToMin(row.clockOut);
 
+    // Management & Home Office staff may not have biometric punches
+    const noPunchRequired = emp && (
+      /management|home\s*office/i.test(String(emp.designation || '')) ||
+      /home\s*office/i.test(String(emp.remarks || '')) ||
+      Boolean(emp.exceptionFlags && emp.exceptionFlags.noPunchRequired)
+    );
+
     // Infer status if blank
     let computedStatus = status;
-    if (status === 'Present' && inMin === null && outMin === null) computedStatus = 'Absent';
-    else if (status === 'Present' && (inMin === null || outMin === null)) computedStatus = 'Missed Punch';
+    if (noPunchRequired && inMin === null && outMin === null && status === 'Present') {
+      computedStatus = 'Present';
+    } else if (status === 'Present' && inMin === null && outMin === null) {
+      computedStatus = 'Absent';
+    } else if ((status === 'Present' || status === 'Missed Punch') && inMin === null && outMin !== null) {
+      computedStatus = 'In Punch Miss';
+    } else if ((status === 'Present' || status === 'Missed Punch') && inMin !== null && outMin === null) {
+      computedStatus = 'Out Punch Miss';
+    }
 
     let totalMin = 0;
     let lateMin = 0;
@@ -58,8 +72,10 @@ window.RulesEngine = {
         totalMin = Math.max(0, totalMin - 30);
       }
 
-      // Schedule-based Late In / Early Out / Extra Work (for Executives)
-      const isExec = emp && (emp.designation === 'Executive' || emp.designation === 'Management');
+      // Schedule-based Late In / Early Out / Extra Work (for Executives; Management/Home Office exempt)
+      const isExec = emp && /executive/i.test(String(emp.designation || '')) && !noPunchRequired;
+      const lateGrace = Number(r.exec_late_grace_minutes !== undefined ? r.exec_late_grace_minutes : 15);
+      const earlyGrace = Number(r.exec_early_grace_minutes !== undefined ? r.exec_early_grace_minutes : 15);
       if (isExec && emp.schedule) {
         const dn = this.dayName(row.date);
         const sched = emp.schedule[dn];
@@ -68,10 +84,12 @@ window.RulesEngine = {
           let schedOut = this.parseTimeToMin(sched.out);
           if (isNight && schedOut !== null && schedIn !== null && schedOut < schedIn) schedOut += 1440;
 
-          if (schedIn !== null && inMin > schedIn) lateMin = inMin - schedIn;
+          if (schedIn !== null && (inMin - schedIn) > lateGrace) {
+            lateMin = inMin - schedIn;
+          }
 
           const skipSatEarly = dn === 'Sat' && (r.saturday_relaxed_out || emp.exceptionFlags?.satRelaxed);
-          if (schedOut !== null && !skipSatEarly && outMin < schedOut) {
+          if (schedOut !== null && !skipSatEarly && (schedOut - outMin) > earlyGrace) {
             earlyMin = schedOut - outMin;
           }
 
@@ -89,7 +107,8 @@ window.RulesEngine = {
       totalMin,
       lateMin,
       earlyMin,
-      extraMin
+      extraMin,
+      noPunchRequired: Boolean(noPunchRequired)
     };
   },
 
