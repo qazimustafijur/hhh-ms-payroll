@@ -285,3 +285,27 @@ tr:hover td { background: #f2f9f5; }
   .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
   .nav { flex-direction: row; flex-wrap: wrap; }
 }
+
+/* Batch Action Bar & Over-split Warning */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--sky-soft);
+  border: 1px solid var(--sky-border);
+  border-radius: 8px;
+}
+tr.row-danger td { background: var(--red-soft) !important; }
+.warn-banner {
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  background: var(--red-soft);
+  border: 1px solid #fca5a5;
+  color: var(--red);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
