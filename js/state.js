@@ -122,3 +122,32 @@ window.TableSort = {
     });
   }
 };
+
+window.CycleUndo = {
+  stacks: {},
+  max: 25,
+  push(cyc) {
+    if (!cyc || !cyc.cycleId) return;
+    const k = cyc.cycleId;
+    this.stacks[k] = this.stacks[k] || [];
+    const snap = {
+      timecards: JSON.parse(JSON.stringify(cyc.timecards || [])),
+      payrollOverrides: JSON.parse(JSON.stringify(cyc.payrollOverrides || {}))
+    };
+    this.stacks[k].push(snap);
+    if (this.stacks[k].length > this.max) this.stacks[k].shift();
+  },
+  pop(cyc) {
+    if (!cyc || !cyc.cycleId) return false;
+    const stack = this.stacks[cyc.cycleId];
+    if (!stack || !stack.length) return false;
+    const snap = stack.pop();
+    cyc.timecards = snap.timecards;
+    cyc.payrollOverrides = snap.payrollOverrides;
+    return true;
+  },
+  count(cyc) {
+    if (!cyc || !cyc.cycleId) return 0;
+    return (this.stacks[cyc.cycleId] || []).length;
+  }
+};
