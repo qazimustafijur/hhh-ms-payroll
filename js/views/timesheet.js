@@ -156,17 +156,19 @@ window.Views.timesheet = function (container) {
             <summary class="input input-sm" style="cursor:pointer;list-style:none;user-select:none;min-width:140px;display:inline-flex;align-items:center;justify-content:space-between;gap:6px;">
               <span>${f.esc(empFilterLabel)}</span><span>&#9662;</span>
             </summary>
-            <div style="position:absolute;top:100%;left:0;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,0.12);padding:8px;min-width:230px;max-height:260px;overflow:auto;">
-              <div class="row between gap-xs mb-sm" style="border-bottom:1px solid #e2e8f0;padding-bottom:6px;">
+            <div style="position:absolute;top:100%;left:0;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,0.12);min-width:250px;display:flex;flex-direction:column;max-height:280px;">
+              <div class="row between gap-xs" style="position:sticky;top:0;background:#fff;border-bottom:1px solid #e2e8f0;padding:8px;border-radius:8px 8px 0 0;flex-shrink:0;">
                 <button type="button" id="tsEmpAll" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">All</button>
                 <button type="button" id="tsEmpNone" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Clear</button>
-                <button type="button" id="tsEmpApply" class="btn btn-primary btn-sm" style="padding:2px 8px;font-size:11px;">Apply</button>
+                <button type="button" id="tsEmpApply" class="btn btn-primary btn-sm" style="padding:2px 10px;font-size:11px;">Apply</button>
               </div>
-              ${cycleEmpOptions.map(([id, name]) => `
-                <label class="row gap-xs tiny" style="padding:3px 2px;cursor:pointer;display:flex;align-items:center;">
-                  <input type="checkbox" data-ts-emp="${f.esc(id)}" ${tf.empIds.has(id) ? 'checked' : ''} />
-                  <span>${f.esc(name)} <span class="muted">(${f.esc(id)})</span></span>
-                </label>`).join('')}
+              <div style="padding:6px 8px;overflow-y:auto;flex:1;">
+                ${cycleEmpOptions.map(([id, name]) => `
+                  <div class="row gap-xs tiny" style="padding:4px 2px;display:flex;align-items:center;">
+                    <input type="checkbox" data-ts-emp="${f.esc(id)}" ${tf.empIds.has(id) ? 'checked' : ''} style="cursor:pointer;flex-shrink:0;" />
+                    <span data-ts-emp-only="${f.esc(id)}" title="Click name to show only this employee" style="cursor:pointer;flex:1;padding:1px 3px;border-radius:4px;">${f.esc(name)} <span class="muted">(${f.esc(id)})</span></span>
+                  </div>`).join('')}
+              </div>
             </div>
           </details>
           <input id="tsFilterQ" type="text" class="input input-sm" style="width:140px;" placeholder="Search name / ID" value="${f.esc(tf.q)}" />
@@ -320,6 +322,14 @@ window.Views.timesheet = function (container) {
     el.addEventListener('change', () => {
       if (el.checked) tf.empIds.add(el.dataset.tsEmp);
       else tf.empIds.delete(el.dataset.tsEmp);
+    });
+  });
+  // Clicking the employee name text selects ONLY that employee and applies immediately
+  document.querySelectorAll('[data-ts-emp-only]').forEach(span => {
+    span.addEventListener('click', () => {
+      tf.empIds = new Set([span.dataset.tsEmpOnly]);
+      document.getElementById('tsEmpDropdown')?.removeAttribute('open');
+      window.Views.timesheet(container);
     });
   });
   document.getElementById('tsEmpAll')?.addEventListener('click', () => {
