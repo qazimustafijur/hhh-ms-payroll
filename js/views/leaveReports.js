@@ -98,7 +98,7 @@ window.Views.leaveReports = function (container) {
         ${summaryRows.length ? summaryRows.map(s => `
           <tr>
             <td>${f.esc(s.sl)}</td>
-            <td><strong>${f.esc(s.emp.fullName)}</strong></td>
+            <td><span class="emp-name">${f.esc(s.emp.fullName)}</span></td>
             <td>${f.esc(s.emp.company)}</td>
             <td>${f.esc(s.cat)}</td>
             ${flt.types.has('PTO') ? `<td class="num">${fmtHrs(s.ptoEnt)}</td><td class="num">${fmtHrs(s.ptoCons)}</td><td class="num"><strong>${fmtHrs(s.ptoBal)}</strong></td>` : ''}
@@ -154,10 +154,13 @@ window.Views.leaveReports = function (container) {
 
       <div class="row gap-sm wrap mb-sm" style="padding:8px 10px;background:#f0fdf4;border-radius:8px;border:1px solid #bbf7d0;">
         <span class="tiny"><strong>Leave Types:</strong></span>
+        <button type="button" id="lvTypeAll" class="btn btn-soft btn-sm" style="padding:1px 6px;font-size:10px;">All</button>
         ${leaveTypes.map(t => `<label class="row gap-xs tiny"><input type="checkbox" data-lv-type="${t}" ${flt.types.has(t) ? 'checked' : ''} /> ${t}</label>`).join('')}
         <span class="tiny" style="margin-left:10px;"><strong>Categories:</strong></span>
+        <button type="button" id="lvCatAll" class="btn btn-soft btn-sm" style="padding:1px 6px;font-size:10px;">All</button>
         ${categories.map(c => `<label class="row gap-xs tiny"><input type="checkbox" data-lv-cat="${f.esc(c)}" ${flt.categories.has(c) ? 'checked' : ''} /> ${f.esc(c)}</label>`).join('')}
         <span class="tiny" style="margin-left:10px;"><strong>Status:</strong></span>
+        <button type="button" id="lvStAll" class="btn btn-soft btn-sm" style="padding:1px 6px;font-size:10px;">All</button>
         ${statuses.map(s => `<label class="row gap-xs tiny"><input type="checkbox" data-lv-st="${f.esc(s)}" ${flt.statuses.has(s) ? 'checked' : ''} /> ${f.esc(s)}</label>`).join('')}
       </div>
 
@@ -195,6 +198,9 @@ window.Views.leaveReports = function (container) {
     el.checked ? flt.empIds.add(el.dataset.lvEmp) : flt.empIds.delete(el.dataset.lvEmp);
     window.Views.leaveReports(container);
   }));
+  document.getElementById('lvTypeAll')?.addEventListener('click', () => { flt.types = new Set(leaveTypes); window.Views.leaveReports(container); });
+  document.getElementById('lvCatAll')?.addEventListener('click', () => { flt.categories = new Set(categories); window.Views.leaveReports(container); });
+  document.getElementById('lvStAll')?.addEventListener('click', () => { flt.statuses = new Set(statuses); window.Views.leaveReports(container); });
   document.getElementById('lvEmpAll').addEventListener('click', () => {
     flt.empIds = new Set(emps.map(e => String(e.empId)));
     window.Views.leaveReports(container);

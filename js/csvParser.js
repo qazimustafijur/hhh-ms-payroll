@@ -1,7 +1,7 @@
 /**
  * js/csvParser.js
  * Parses exported Cloud Biometric Timecard CSV directly in the browser.
- * Detects HHH / MS Day / MS Night Shift and maps Person ID or Cloud Name.
+ * Rounds HH:MM:SS times to nearest minute (no seconds).
  */
 window.CsvParser = {
   parseCSV(text) {
@@ -46,6 +46,8 @@ window.CsvParser = {
     const iOut = idx(/clock\s*out/);
     const iAbn = idx(/abnormal/);
 
+    const round = (val) => window.Fmt?.roundTimeHHMM ? window.Fmt.roundTimeHHMM(val) : String(val || '').trim();
+
     const out = [];
     for (let i = headerIdx + 1; i < raw.length; i++) {
       const r = raw[i];
@@ -63,8 +65,8 @@ window.CsvParser = {
       );
 
       const abn = String(r[iAbn] || '').trim();
-      const clockIn = String(r[iIn] || '').trim();
-      const clockOut = String(r[iOut] || '').trim();
+      const clockIn = round(r[iIn] || '');
+      const clockOut = round(r[iOut] || '');
       let status = 'Present';
       if (/absent/i.test(abn) || (!clockIn && !clockOut)) status = 'Absent';
       else if (!clockIn && clockOut) status = 'In Punch Miss';

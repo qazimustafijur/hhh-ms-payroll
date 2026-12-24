@@ -1,7 +1,8 @@
 /**
  * js/rulesEngine.js
- * Pure calculation module for Day & MS Night shifts, waivers, Extra Work offset,
- * Executive total calculation summary, and Payroll/Check/Cash splits.
+ * Pure calculation module for Day & MS Night shifts, opt-in Late/Early tracking,
+ * rounded HH:MM time parsing, waivers, Extra Work offset, Executive summary,
+ * and saved Payroll/Check/Cash splits.
  */
 window.RulesEngine = {
   parseTimeToMin(str) {
@@ -11,13 +12,15 @@ window.RulesEngine = {
     if (ampm) {
       let h = parseInt(ampm[1], 10);
       const m = parseInt(ampm[2], 10);
+      const sec = ampm[3] ? parseInt(ampm[3], 10) : 0;
       if (ampm[4] === 'PM' && h < 12) h += 12;
       if (ampm[4] === 'AM' && h === 12) h = 0;
-      return h * 60 + m;
+      return h * 60 + m + (sec >= 30 ? 1 : 0);
     }
-    const hm = s.match(/^(\d{1,2}):(\d{2})/);
+    const hm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
     if (!hm) return null;
-    return parseInt(hm[1], 10) * 60 + parseInt(hm[2], 10);
+    const sec = hm[3] ? parseInt(hm[3], 10) : 0;
+    return parseInt(hm[1], 10) * 60 + parseInt(hm[2], 10) + (sec >= 30 ? 1 : 0);
   },
 
   dayName(dateStr) {
@@ -27,7 +30,8 @@ window.RulesEngine = {
 
   /**
    * Compute metrics for a single daily timecard row.
-   * Handles MS Night Shift cross-midnight (+1440 min when out < in).
+   * Late In / Early Out are OFF by default for BOTH Hourly workers and Executives;
+   * enable per employee via exceptionFlags.trackLateEarly in Employee Settings.
    */
   computeRow(row, emp, rules) {
     const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
@@ -36,14 +40,12 @@ window.RulesEngine = {
     const inMin = this.parseTimeToMin(row.clockIn);
     let outMin = this.parseTimeToMin(row.clockOut);
 
-    // Management & Home Office staff may not have biometric punches
     const noPunchRequired = emp && (
       /management|home\s*office/i.test(String(emp.designation || '')) ||
       /home\s*office/i.test(String(emp.remarks || '')) ||
       Boolean(emp.exceptionFlags && emp.exceptionFlags.noPunchRequired)
     );
 
-    // Infer status if blank
     let computedStatus = status;
     if (noPunchRequired && inMin === null && outMin === null && status === 'Present') {
       computedStatus = 'Present';
@@ -61,40 +63,40 @@ window.RulesEngine = {
     let extraMin = 0;
 
     if (inMin !== null && outMin !== null) {
-      // Cross-midnight handling for MS Night Shift
       if ((isNight || r.night_shift_cross_midnight) && outMin < inMin) {
         outMin += 1440;
       }
       totalMin = Math.max(0, outMin - inMin);
 
-      // Hourly 30-min meal deduction flag (e.g. Benedict-type rule)
       if (emp?.exceptionFlags?.hourlyMealDeduct30 && totalMin >= 300) {
         totalMin = Math.max(0, totalMin - 30);
       }
 
-      // Schedule-based Late In / Early Out / Extra Work (for Executives; Management/Home Office exempt)
-      const isExec = emp && /executive/i.test(String(emp.designation || '')) && !noPunchRequired;
+      // Opt-in Late In / Early Out per employee (OFF by default for Hourly & Executives)
+      const trackLateEarly = Boolean(emp?.exceptionFlags?.trackLateEarly) && !noPunchRequired;
       const lateGrace = Number(r.exec_late_grace_minutes !== undefined ? r.exec_late_grace_minutes : 15);
       const earlyGrace = Number(r.exec_early_grace_minutes !== undefined ? r.exec_early_grace_minutes : 15);
-      if (isExec && emp.schedule) {
+
+      if (emp && emp.schedule) {
         const dn = this.dayName(row.date);
         const sched = emp.schedule[dn];
         if (sched && !sched.off) {
           const schedIn = this.parseTimeToMin(sched.in);
           let schedOut = this.parseTimeToMin(sched.out);
           if (isNight && schedOut !== null && schedIn !== null && schedOut < schedIn) schedOut += 1440;
-
-          if (schedIn !== null && (inMin - schedIn) > lateGrace) {
-            lateMin = inMin - schedIn;
-          }
-
           const skipSatEarly = dn === 'Sat' && (r.saturday_relaxed_out || emp.exceptionFlags?.satRelaxed);
-          if (schedOut !== null && !skipSatEarly && (schedOut - outMin) > earlyGrace) {
-            earlyMin = schedOut - outMin;
+
+          if (trackLateEarly) {
+            if (schedIn !== null && (inMin - schedIn) > lateGrace) {
+              lateMin = inMin - schedIn;
+            }
+            if (schedOut !== null && !skipSatEarly && (schedOut - outMin) > earlyGrace) {
+              earlyMin = schedOut - outMin;
+            }
           }
 
           const extraThreshold = Number(r.extra_work_min_minutes || 30);
-          if (schedOut !== null && !skipSatEarly && (outMin - schedOut) >= extraThreshold) {
+          if (trackLateEarly && schedOut !== null && !skipSatEarly && (outMin - schedOut) >= extraThreshold) {
             extraMin = outMin - schedOut;
           }
         }
@@ -112,12 +114,6 @@ window.RulesEngine = {
     };
   },
 
-  /**
-   * Executive Total Calculation Summary (shown BELOW the individual report when toggled ON).
-   * Exact logic:
-   *   Total Extra Hours - Total Late In - Total Early Out = Gross Variance
-   *   Apply Per-Cycle Exempt Waiver (positive cushion against shortfall) = Adjusted Hours
-   */
   computeExecutiveSummary(rows, emp, rules) {
     const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
     let totalWorkMin = 0, totalExtraMin = 0, totalLateMin = 0, totalEarlyMin = 0;
@@ -137,7 +133,6 @@ window.RulesEngine = {
 
     const exemptMin = Number(r.exempt_minutes_per_cycle || 30);
     const grossVarianceMin = totalExtraMin - totalLateMin - totalEarlyMin;
-    // Exempt waiver cushions negative variance only (cannot turn positive into extra payout)
     const appliedExemptMin = grossVarianceMin < 0 ? Math.min(exemptMin, Math.abs(grossVarianceMin)) : 0;
     const adjustedMin = grossVarianceMin < 0 ? (grossVarianceMin + appliedExemptMin) : grossVarianceMin;
 
@@ -179,7 +174,7 @@ window.RulesEngine = {
       gross = Math.round((Number(emp.rate || 0) / cycleDays) * days * 100) / 100;
     }
 
-    const autoAdj = emp.designation === 'Executive' ? -summary.deductionAmount : 0;
+    const autoAdj = emp?.exceptionFlags?.trackLateEarly ? -summary.deductionAmount : 0;
     const loanInstallment = (loans || [])
       .filter(l => String(l.EmpID) === String(emp.empId) && l.Active !== false && Number(l.Balance) > 0)
       .reduce((acc, l) => acc + Math.min(Number(l.InstallmentPerCycle || 0), Number(l.Balance || 0)), 0);
@@ -188,12 +183,49 @@ window.RulesEngine = {
     const loanDeduct = override.loanDeduct !== undefined ? Number(override.loanDeduct) : loanInstallment;
     const payable = Math.round((gross + manualAdj - loanDeduct) * 100) / 100;
 
-    // Split defaults: Payroll / Check / Cash
+    // Split logic: override > saved splitConfig in employee settings > legacy paymentMethod
     let payroll = 0, check = 0, cash = 0;
+    const split = emp?.exceptionFlags?.splitConfig;
+    const hasSavedSplit = split && (split.payrollEnabled || split.checkEnabled);
+
     if (override.payroll !== undefined || override.check !== undefined) {
       payroll = Number(override.payroll || 0);
       check = Number(override.check || 0);
       cash = Math.round((payable - payroll - check) * 100) / 100;
+    } else if (hasSavedSplit) {
+      const pOn = Boolean(split.payrollEnabled);
+      const cOn = Boolean(split.checkEnabled);
+      const pAmt = Number(split.payrollAmount || 0);
+      const cAmt = Number(split.checkAmount || 0);
+
+      if (pOn && !cOn) {
+        // Fixed Payroll; if blank/0 and ticked -> FULL payable on Payroll
+        payroll = pAmt > 0 ? Math.min(payable, pAmt) : payable;
+        cash = Math.round((payable - payroll) * 100) / 100;
+      } else if (cOn && !pOn) {
+        // Fixed Check; if blank/0 and ticked -> FULL payable on Check
+        check = cAmt > 0 ? Math.min(payable, cAmt) : payable;
+        cash = Math.round((payable - check) * 100) / 100;
+      } else {
+        // Both Payroll and Check ticked
+        if (pAmt > 0 && cAmt > 0) {
+          payroll = pAmt;
+          check = cAmt;
+          cash = Math.round((payable - payroll - check) * 100) / 100;
+        } else if (pAmt > 0 && cAmt === 0) {
+          payroll = Math.min(payable, pAmt);
+          check = Math.round((payable - payroll) * 100) / 100;
+          cash = 0;
+        } else if (cAmt > 0 && pAmt === 0) {
+          check = Math.min(payable, cAmt);
+          payroll = Math.round((payable - check) * 100) / 100;
+          cash = 0;
+        } else {
+          payroll = payable;
+          check = 0;
+          cash = 0;
+        }
+      }
     } else if (emp.paymentMethod === 'Payroll' || emp.paymentMethod === 'DD') {
       payroll = Math.min(payable, Number(emp.payrollCap || payable));
       cash = Math.round((payable - payroll) * 100) / 100;

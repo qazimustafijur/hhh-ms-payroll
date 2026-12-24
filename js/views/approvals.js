@@ -2,12 +2,31 @@
  * js/views/approvals.js
  * Approver Queue showing Old -> New diffs for Employee changes
  * AND Preview modal for Daily Attendance CSV imports + Audit Log.
+ * Includes clickable column sorting on both tables.
  */
 window.Views = window.Views || {};
 window.Views.approvals = function (container) {
   const st = window.AppState;
   const f = window.Fmt;
+  const S = window.TableSort;
   const isApprover = window.Auth.hasRole('APPROVER');
+
+  const pendingList = S.apply(st.pendingChanges, 'approvals_pending', {
+    requestId: p => p.requestId,
+    type: p => p.entityType,
+    target: p => p.entityType === 'ATTENDANCE_IMPORT' ? p.targetId : (p.newData?.fullName || p.targetId),
+    submittedBy: p => p.submittedBy || '',
+    status: p => p.status || ''
+  });
+
+  const auditList = S.apply(st.auditLog.slice(0, 80), 'approvals_audit', {
+    timestamp: a => a.Timestamp || '',
+    user: a => a.UserEmail || '',
+    role: a => a.Role || '',
+    entity: a => `${a.EntityType} ${a.EntityID}`,
+    action: a => a.Action || '',
+    reason: a => a.Reason || ''
+  });
 
   const diffHtml = (p) => {
     if (p.entityType === 'CYCLE_EDIT') {
@@ -27,7 +46,7 @@ window.Views.approvals = function (container) {
     const oldD = p.oldData, newD = p.newData;
     const keys = ['fullName', 'company', 'shiftType', 'designation', 'payType', 'rate', 'payrollCap', 'paymentMethod', 'status'];
     const changed = keys.filter(k => String(oldD?.[k] ?? '') !== String(newD?.[k] ?? ''));
-    if (!changed.length) return '<span class="tiny muted">Schedule / flags updated</span>';
+    if (!changed.length) return '<span class="tiny muted">Schedule / flags / split updated</span>';
     return changed.map(k => `<div class="tiny"><strong>${k}:</strong> ${f.esc(oldD?.[k] ?? '—')} → <span style="color:var(--green);font-weight:700;">${f.esc(newD?.[k] ?? '—')}</span></div>`).join('');
   };
 
@@ -36,14 +55,24 @@ window.Views.approvals = function (container) {
       <h3 class="card-title">Pending Approvals (Employee Changes &amp; Daily Attendance Imports)</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Request ID</th><th>Type / Action</th><th>Target</th><th>Details / Changes</th><th>Submitted By</th><th>Status</th><th>Decision</th></tr></thead>
+          <thead>
+            <tr>
+              ${S.th('Request ID', 'approvals_pending', 'requestId')}
+              ${S.th('Type / Action', 'approvals_pending', 'type')}
+              ${S.th('Target', 'approvals_pending', 'target')}
+              <th>Details / Changes</th>
+              ${S.th('Submitted By', 'approvals_pending', 'submittedBy')}
+              ${S.th('Status', 'approvals_pending', 'status')}
+              <th>Decision</th>
+            </tr>
+          </thead>
           <tbody>
-            ${st.pendingChanges.length === 0 ? `<tr><td colspan="7" class="muted">No pending approval requests.</td></tr>` :
-              st.pendingChanges.map(p => `
+            ${pendingList.length === 0 ? `<tr><td colspan="7" class="muted">No pending approval requests.</td></tr>` :
+              pendingList.map(p => `
                 <tr>
                   <td>${f.esc(p.requestId)}</td>
                   <td><span class="pill ${p.entityType === 'ATTENDANCE_IMPORT' ? 'pill-sky' : 'pill-green'}">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? 'ATTENDANCE' : (p.entityType === 'CYCLE_EDIT' ? 'CYCLE EDIT' : 'EMPLOYEE'))}</span><div class="tiny muted">${f.esc(p.action)}</div></td>
-                  <td><strong>${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? p.targetId : (p.newData?.fullName || p.targetId))}</strong><div class="tiny muted">${f.esc(p.company)} · ${f.esc(p.targetId)}</div></td>
+                  <td><span class="emp-name">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? p.targetId : (p.newData?.fullName || p.targetId))}</span><div class="tiny muted">${f.esc(p.company)} · ${f.esc(p.targetId)}</div></td>
                   <td>${diffHtml(p)}<div class="tiny muted">${f.esc(p.reason)}</div></td>
                   <td>${f.esc(p.submittedBy)}</td>
                   <td>${window.Views._statusPill(p.status)}</td>
@@ -64,9 +93,18 @@ window.Views.approvals = function (container) {
       <h3 class="card-title">Audit Log</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Timestamp</th><th>User</th><th>Role</th><th>Entity</th><th>Action</th><th>Reason</th></tr></thead>
+          <thead>
+            <tr>
+              ${S.th('Timestamp', 'approvals_audit', 'timestamp')}
+              ${S.th('User', 'approvals_audit', 'user')}
+              ${S.th('Role', 'approvals_audit', 'role')}
+              ${S.th('Entity', 'approvals_audit', 'entity')}
+              ${S.th('Action', 'approvals_audit', 'action')}
+              ${S.th('Reason', 'approvals_audit', 'reason')}
+            </tr>
+          </thead>
           <tbody>
-            ${st.auditLog.slice(0, 80).map(a => `
+            ${auditList.map(a => `
               <tr>
                 <td class="tiny">${f.esc(String(a.Timestamp || '').slice(0, 19).replace('T', ' '))}</td>
                 <td>${f.esc(a.UserEmail)}</td>
@@ -81,6 +119,9 @@ window.Views.approvals = function (container) {
     </div>
   `;
 
+  S.bind(container, 'approvals_pending', () => window.Views.approvals(container));
+  S.bind(container, 'approvals_audit', () => window.Views.approvals(container));
+
   document.querySelectorAll('[data-preview-req]').forEach(btn => {
     btn.addEventListener('click', () => {
       const req = st.pendingChanges.find(x => x.requestId === btn.dataset.previewReq);
@@ -91,7 +132,7 @@ window.Views.approvals = function (container) {
           <table>
             <thead><tr><th>EmpID</th><th>Name</th><th>Date</th><th>Shift</th><th>In</th><th>Out</th><th>Remarks</th></tr></thead>
             <tbody>
-              ${rows.map(r => `<tr><td>${f.esc(r.empId)}</td><td>${f.esc(r.fullName)}</td><td>${f.esc(r.date)}</td><td>${f.esc(r.shiftType)}</td><td>${f.esc(r.clockIn)}</td><td>${f.esc(r.clockOut)}</td><td class="tiny">${f.esc(r.remarks || '')}</td></tr>`).join('')}
+              ${rows.map(r => `<tr><td>${f.esc(r.empId)}</td><td><span class="emp-name">${f.esc(r.fullName)}</span></td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.shiftType)}</td><td>${f.esc(f.roundTimeHHMM(r.clockIn || ''))}</td><td>${f.esc(f.roundTimeHHMM(r.clockOut || ''))}</td><td class="tiny">${f.esc(r.remarks || '')}</td></tr>`).join('')}
             </tbody>
           </table>
         </div>`;

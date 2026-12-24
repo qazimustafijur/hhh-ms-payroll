@@ -1,6 +1,7 @@
 /**
  * js/state.js
- * Shared reactive state container & formatting helpers.
+ * Shared reactive state container, formatting helpers (incl. rounded HH:MM time),
+ * and reusable clickable column-sorting utility.
  */
 window.AppState = {
   user: null,
@@ -13,7 +14,7 @@ window.AppState = {
   employees: [],
   cycles: [],
   activeCycle: null,
-  pendingImportPreview: null, // Holds parsed daily attendance CSV rows before submitting for approval
+  pendingImportPreview: null,
   pendingChanges: [],
   loans: [],
   leaveLedger: [],
@@ -36,6 +37,28 @@ window.Fmt = {
     const r = abs % 60;
     return `${sign}${String(h).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
   },
+  roundTimeHHMM(str) {
+    if (!str) return '';
+    const s = String(str).trim().toUpperCase();
+    const ampm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/);
+    let h, m, sec = 0;
+    if (ampm) {
+      h = parseInt(ampm[1], 10);
+      m = parseInt(ampm[2], 10);
+      sec = ampm[3] ? parseInt(ampm[3], 10) : 0;
+      if (ampm[4] === 'PM' && h < 12) h += 12;
+      if (ampm[4] === 'AM' && h === 12) h = 0;
+    } else {
+      const hm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (!hm) return String(str).trim();
+      h = parseInt(hm[1], 10);
+      m = parseInt(hm[2], 10);
+      sec = hm[3] ? parseInt(hm[3], 10) : 0;
+    }
+    let total = h * 60 + m + (sec >= 30 ? 1 : 0);
+    total = ((total % 1440) + 1440) % 1440;
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  },
   dateWithDay(iso) {
     if (!iso) return '';
     const m = String(iso).match(/(\d{4})-(\d{2})-(\d{2})/);
@@ -56,5 +79,46 @@ window.Fmt = {
     el.className = 'toast' + (isError ? ' error' : '');
     clearTimeout(window._toastTimer);
     window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+  }
+};
+
+window.TableSort = {
+  state: {},
+  toggle(tableKey, colKey) {
+    const cur = this.state[tableKey];
+    if (cur && cur.col === colKey) {
+      this.state[tableKey] = { col: colKey, dir: cur.dir === 'asc' ? 'desc' : 'asc' };
+    } else {
+      this.state[tableKey] = { col: colKey, dir: 'asc' };
+    }
+  },
+  apply(rows, tableKey, getters) {
+    const cur = this.state[tableKey];
+    if (!cur || !getters || !getters[cur.col]) return rows;
+    const get = getters[cur.col];
+    const dir = cur.dir === 'desc' ? -1 : 1;
+    return [...rows].sort((a, b) => {
+      const va = get(a);
+      const vb = get(b);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  },
+  th(label, tableKey, colKey, cls = '') {
+    const cur = this.state[tableKey];
+    const active = cur && cur.col === colKey;
+    const ind = active ? (cur.dir === 'asc' ? '&#9650;' : '&#9660;') : '&#8645;';
+    return `<th class="sortable ${active ? 'sort-active' : ''} ${cls}" data-sort-tbl="${tableKey}" data-sort-col="${colKey}">${label}<span class="sort-ind">${ind}</span></th>`;
+  },
+  bind(container, tableKey, rerender) {
+    container.querySelectorAll(`th[data-sort-tbl="${tableKey}"]`).forEach(th => {
+      th.addEventListener('click', () => {
+        this.toggle(tableKey, th.dataset.sortCol);
+        rerender();
+      });
+    });
   }
 };

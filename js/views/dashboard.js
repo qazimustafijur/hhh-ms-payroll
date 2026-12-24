@@ -1,15 +1,28 @@
 /**
  * js/views/dashboard.js
- * Dashboard, yearly cycle list, create new cycle, and restore past cycle tab.
+ * Dashboard, yearly cycle list with clickable sorting, create new cycle, and restore past cycle tab.
  */
 window.Views = window.Views || {};
 window.Views.dashboard = function (container) {
   const st = window.AppState;
   const f = window.Fmt;
-  const cycles = st.cycles.filter(c => st.companyFilter === 'ALL' || c.Company === st.companyFilter);
-  const pendingCount = st.pendingChanges.filter(p => p.status === 'PENDING').length;
+  const S = window.TableSort;
+  const rawCycles = st.cycles.filter(c => st.companyFilter === 'ALL' || c.Company === st.companyFilter);
+  const cycles = S.apply(rawCycles, 'dashboard', {
+    cycleId: c => c.CycleID,
+    company: c => c.Company,
+    periodType: c => c.PeriodType || 'biweekly',
+    dates: c => c.StartDate || '',
+    payDate: c => c.PayDate || '',
+    status: c => c.Status || '',
+    payable: c => Number(c.TotalPayable || 0),
+    payroll: c => Number(c.TotalPayroll || 0),
+    check: c => Number(c.TotalCheck || 0),
+    cash: c => Number(c.TotalCash || 0)
+  });
 
-  const totalPayable = cycles.reduce((a, c) => a + Number(c.TotalPayable || 0), 0);
+  const pendingCount = st.pendingChanges.filter(p => p.status === 'PENDING').length;
+  const totalPayable = rawCycles.reduce((a, c) => a + Number(c.TotalPayable || 0), 0);
   const canCreate = window.Auth.hasRole('MAKER');
 
   container.innerHTML = `
@@ -20,7 +33,7 @@ window.Views.dashboard = function (container) {
       </div>
       <div class="kpi-card sky">
         <div class="kpi-label">Cycles (${f.esc(st.year)})</div>
-        <div class="kpi-value">${cycles.length}</div>
+        <div class="kpi-value">${rawCycles.length}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Pending Approvals</div>
@@ -41,8 +54,17 @@ window.Views.dashboard = function (container) {
         <table>
           <thead>
             <tr>
-              <th>Cycle ID</th><th>Company</th><th>Type</th><th>Dates</th><th>Pay Date</th>
-              <th>Status</th><th class="num">Payable</th><th class="num">Payroll</th><th class="num">Check</th><th class="num">Cash</th><th>Action</th>
+              ${S.th('Cycle ID', 'dashboard', 'cycleId')}
+              ${S.th('Company', 'dashboard', 'company')}
+              ${S.th('Type', 'dashboard', 'periodType')}
+              ${S.th('Dates', 'dashboard', 'dates')}
+              ${S.th('Pay Date', 'dashboard', 'payDate')}
+              ${S.th('Status', 'dashboard', 'status')}
+              ${S.th('Payable', 'dashboard', 'payable', 'num')}
+              ${S.th('Payroll', 'dashboard', 'payroll', 'num')}
+              ${S.th('Check', 'dashboard', 'check', 'num')}
+              ${S.th('Cash', 'dashboard', 'cash', 'num')}
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -66,6 +88,8 @@ window.Views.dashboard = function (container) {
       </div>
     </div>
   `;
+
+  S.bind(container, 'dashboard', () => window.Views.dashboard(container));
 
   document.querySelectorAll('[data-open-cycle]').forEach(btn => {
     btn.addEventListener('click', () => window.App.openCycle(btn.dataset.openCycle));

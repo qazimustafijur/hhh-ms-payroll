@@ -1,13 +1,17 @@
 /**
  * js/views/timesheet.js
  * Interactive Timesheet Editor:
- * - Daily attendance CSV import ALWAYS previews first, then submits for Approver approval.
- * - Approved rows count into the actual cycle timesheet.
+ * - Rounded HH:MM times (no seconds)
+ * - Bigger bold employee names (.emp-name)
+ * - Clickable sorting on every column
+ * - Multi-select employee filter dropdown (click text = solo filter; tick = multi-select; sticky All/Clear/Apply)
+ * - Daily attendance CSV import previews first, then submits for Approver approval.
  */
 window.Views = window.Views || {};
 window.Views.timesheet = function (container) {
   const st = window.AppState;
   const f = window.Fmt;
+  const S = window.TableSort;
   const cyc = st.activeCycle;
   if (!cyc) {
     container.innerHTML = `<div class="card"><p class="muted">Select or create a pay cycle from <strong>Dashboard &amp; Cycles</strong> first.</p></div>`;
@@ -30,7 +34,8 @@ window.Views.timesheet = function (container) {
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   })();
   const empFilterLabel = tf.empIds.size === 0 ? 'All Employees' : `${tf.empIds.size} Selected`;
-  const filteredEntries = rows.map((t, i) => {
+
+  const rawEntries = rows.map((t, i) => {
     const emp = st.employees.find(e => e.empId === String(t.empId));
     const c = window.RulesEngine.computeRow(t, emp, st.rules);
     return { t, i, emp, c };
@@ -46,6 +51,21 @@ window.Views.timesheet = function (container) {
     if (tf.issuesOnly && !(c.lateMin > 0 || c.earlyMin > 0 || ['Absent', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch'].includes(c.status))) return false;
     return true;
   });
+
+  const filteredEntries = S.apply(rawEntries, 'timesheet', {
+    emp: x => x.t.fullName || '',
+    date: x => x.t.date || '',
+    shift: x => x.t.shiftType || 'Day',
+    clockIn: x => f.roundTimeHHMM(x.t.clockIn || ''),
+    clockOut: x => f.roundTimeHHMM(x.t.clockOut || ''),
+    status: x => x.c.status || '',
+    total: x => Number(x.c.totalMin || 0),
+    late: x => Number(x.c.lateMin || 0),
+    early: x => Number(x.c.earlyMin || 0),
+    extra: x => Number(x.c.extraMin || 0),
+    remarks: x => x.t.remarks || ''
+  });
+
   const preview = st.pendingImportPreview && st.pendingImportPreview.cycleId === cyc.cycleId ? st.pendingImportPreview : null;
 
   const computeImportSummary = (list) => {
@@ -101,7 +121,7 @@ window.Views.timesheet = function (container) {
                 const c = window.RulesEngine.computeRow(t, emp, st.rules);
                 return `
                   <tr>
-                    <td><strong>${f.esc(t.fullName)}</strong><div class="tiny muted">${f.esc(t.empId)}</div></td>
+                    <td><span class="emp-name">${f.esc(t.fullName)}</span><div class="tiny muted">${f.esc(t.empId)}</div></td>
                     <td><input type="date" class="input input-sm" data-pv="${i}" data-f="date" value="${f.esc(t.date)}" /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
                       <select class="input input-sm" data-pv="${i}" data-f="shiftType">
@@ -109,8 +129,8 @@ window.Views.timesheet = function (container) {
                         <option value="Night" ${t.shiftType === 'Night' ? 'selected' : ''}>Night</option>
                       </select>
                     </td>
-                    <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockIn" value="${f.esc(t.clockIn || '')}" /></td>
-                    <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockOut" value="${f.esc(t.clockOut || '')}" /></td>
+                    <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockIn" value="${f.esc(f.roundTimeHHMM(t.clockIn || ''))}" /></td>
+                    <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" /></td>
                     <td>${f.esc(c.status)}</td>
                     <td class="num"><strong>${f.minToHHMM(c.totalMin)}</strong></td>
                     <td class="num">${c.lateMin ? f.minToHHMM(c.lateMin) : '-'}</td>
@@ -156,9 +176,9 @@ window.Views.timesheet = function (container) {
             <summary class="input input-sm" style="cursor:pointer;list-style:none;user-select:none;min-width:140px;display:inline-flex;align-items:center;justify-content:space-between;gap:6px;">
               <span>${f.esc(empFilterLabel)}</span><span>&#9662;</span>
             </summary>
-            <div style="position:absolute;top:100%;left:0;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,0.12);min-width:250px;display:flex;flex-direction:column;max-height:280px;">
+            <div style="position:absolute;top:100%;left:0;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,0.12);min-width:260px;display:flex;flex-direction:column;max-height:280px;">
               <div class="row between gap-xs" style="position:sticky;top:0;background:#fff;border-bottom:1px solid #e2e8f0;padding:8px;border-radius:8px 8px 0 0;flex-shrink:0;">
-                <button type="button" id="tsEmpAll" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">All</button>
+                <button type="button" id="tsEmpAll" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Select All</button>
                 <button type="button" id="tsEmpNone" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Clear</button>
                 <button type="button" id="tsEmpApply" class="btn btn-primary btn-sm" style="padding:2px 10px;font-size:11px;">Apply</button>
               </div>
@@ -166,7 +186,7 @@ window.Views.timesheet = function (container) {
                 ${cycleEmpOptions.map(([id, name]) => `
                   <div class="row gap-xs tiny" style="padding:4px 2px;display:flex;align-items:center;">
                     <input type="checkbox" data-ts-emp="${f.esc(id)}" ${tf.empIds.has(id) ? 'checked' : ''} style="cursor:pointer;flex-shrink:0;" />
-                    <span data-ts-emp-only="${f.esc(id)}" title="Click name to show only this employee" style="cursor:pointer;flex:1;padding:1px 3px;border-radius:4px;">${f.esc(name)} <span class="muted">(${f.esc(id)})</span></span>
+                    <span data-ts-emp-only="${f.esc(id)}" title="Click name to show only this employee" style="cursor:pointer;flex:1;padding:1px 3px;border-radius:4px;"><strong>${f.esc(name)}</strong> <span class="muted">(${f.esc(id)})</span></span>
                   </div>`).join('')}
               </div>
             </div>
@@ -192,8 +212,18 @@ window.Views.timesheet = function (container) {
         <table>
           <thead>
             <tr>
-              <th>Emp</th><th>Date</th><th>Shift</th><th>Clock In</th><th>Clock Out</th>
-              <th>Status</th><th class="num">Total</th><th class="num">Late</th><th class="num">Early</th><th class="num">Extra</th><th>Remarks</th><th></th>
+              ${S.th('Emp', 'timesheet', 'emp')}
+              ${S.th('Date', 'timesheet', 'date')}
+              ${S.th('Shift', 'timesheet', 'shift')}
+              ${S.th('Clock In', 'timesheet', 'clockIn')}
+              ${S.th('Clock Out', 'timesheet', 'clockOut')}
+              ${S.th('Status', 'timesheet', 'status')}
+              ${S.th('Total', 'timesheet', 'total', 'num')}
+              ${S.th('Late', 'timesheet', 'late', 'num')}
+              ${S.th('Early', 'timesheet', 'early', 'num')}
+              ${S.th('Extra', 'timesheet', 'extra', 'num')}
+              ${S.th('Remarks', 'timesheet', 'remarks')}
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -201,7 +231,7 @@ window.Views.timesheet = function (container) {
               filteredEntries.map(({ t, i, c }) => {
                 return `
                   <tr>
-                    <td><strong>${f.esc(t.fullName)}</strong><div class="tiny muted">${f.esc(t.empId)}</div></td>
+                    <td><span class="emp-name">${f.esc(t.fullName)}</span><div class="tiny muted">${f.esc(t.empId)}</div></td>
                     <td><input type="date" class="input input-sm" data-tc="${i}" data-f="date" value="${f.esc(t.date)}" ${locked ? 'disabled' : ''} /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
                       <select class="input input-sm" data-tc="${i}" data-f="shiftType" ${locked ? 'disabled' : ''}>
@@ -209,8 +239,8 @@ window.Views.timesheet = function (container) {
                         <option value="Night" ${t.shiftType === 'Night' ? 'selected' : ''}>Night</option>
                       </select>
                     </td>
-                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockIn" value="${f.esc(t.clockIn || '')}" ${locked ? 'disabled' : ''} /></td>
-                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockOut" value="${f.esc(t.clockOut || '')}" ${locked ? 'disabled' : ''} /></td>
+                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockIn" value="${f.esc(f.roundTimeHHMM(t.clockIn || ''))}" ${locked ? 'disabled' : ''} /></td>
+                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" ${locked ? 'disabled' : ''} /></td>
                     <td>
                       <select class="input input-sm" data-tc="${i}" data-f="status" ${locked ? 'disabled' : ''}>
                         ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
@@ -230,11 +260,13 @@ window.Views.timesheet = function (container) {
     </div>
   `;
 
-  // Preview table edits
+  S.bind(container, 'timesheet', () => window.Views.timesheet(container));
+
   document.querySelectorAll('[data-pv]').forEach(el => {
     el.addEventListener('change', () => {
       const i = Number(el.dataset.pv);
-      st.pendingImportPreview.rows[i][el.dataset.f] = el.value;
+      const val = (el.dataset.f === 'clockIn' || el.dataset.f === 'clockOut') ? f.roundTimeHHMM(el.value) : el.value;
+      st.pendingImportPreview.rows[i][el.dataset.f] = val;
       window.Views.timesheet(container);
     });
   });
@@ -270,11 +302,11 @@ window.Views.timesheet = function (container) {
     } catch (e) { f.toast(e.message, true); }
   });
 
-  // Actual timesheet inline edits
   document.querySelectorAll('[data-tc]').forEach(el => {
     el.addEventListener('change', () => {
       const i = Number(el.dataset.tc);
-      cyc.timecards[i][el.dataset.f] = el.value;
+      const val = (el.dataset.f === 'clockIn' || el.dataset.f === 'clockOut') ? f.roundTimeHHMM(el.value) : el.value;
+      cyc.timecards[i][el.dataset.f] = val;
       window.Views.timesheet(container);
     });
   });
@@ -285,7 +317,6 @@ window.Views.timesheet = function (container) {
     });
   });
 
-  // CSV Import ALWAYS opens preview first (never commits directly to actuals)
   document.getElementById('csvInput')?.addEventListener('change', async (ev) => {
     const file = ev.target.files[0];
     if (!file) return;
@@ -324,7 +355,6 @@ window.Views.timesheet = function (container) {
       else tf.empIds.delete(el.dataset.tsEmp);
     });
   });
-  // Clicking the employee name text selects ONLY that employee and applies immediately
   document.querySelectorAll('[data-ts-emp-only]').forEach(span => {
     span.addEventListener('click', () => {
       tf.empIds = new Set([span.dataset.tsEmpOnly]);

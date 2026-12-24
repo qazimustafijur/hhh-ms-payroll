@@ -1,6 +1,6 @@
 /**
  * js/app.js
- * Application router, modal helper, and bootstrapper.
+ * Application router, modal helper, sidebar collapse toggle, and bootstrapper.
  */
 window.App = {
   VIEW_TITLES: {
@@ -31,6 +31,17 @@ window.App = {
     document.getElementById('signOutBtn').addEventListener('click', () => window.Auth.signOut());
     document.getElementById('saveCycleBtn').addEventListener('click', () => this.saveActiveCycle());
     document.getElementById('modalCloseBtn').addEventListener('click', () => this.closeModal());
+
+    const shell = document.getElementById('appShell');
+    const toggleBtn = document.getElementById('sidebarToggleBtn');
+    if (localStorage.getItem('pgo_sidebar_collapsed') === '1') {
+      shell.classList.add('sidebar-collapsed');
+    }
+    toggleBtn?.addEventListener('click', () => {
+      shell.classList.toggle('sidebar-collapsed');
+      localStorage.setItem('pgo_sidebar_collapsed', shell.classList.contains('sidebar-collapsed') ? '1' : '0');
+    });
+
     window.Auth.init();
   },
 
@@ -61,7 +72,6 @@ window.App = {
     st.auditLog = data.auditLog || [];
     st.reportShowCalc = st.rules.show_exec_calc_default !== false;
 
-    // Enforce company scope lock in topbar selector for single-company users
     const cf = document.getElementById('companyFilter');
     const scope = String(st.user?.companyScope || 'BOTH').toUpperCase();
     if (st.user?.role !== 'ADMIN' && (scope === 'HHH' || scope === 'MS')) {

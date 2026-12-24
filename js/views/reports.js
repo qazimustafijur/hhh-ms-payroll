@@ -177,8 +177,8 @@ window.Views.reports = function (container) {
       switch (key) {
         case 'date': return f.esc(f.dateWithDay(r.date));
         case 'shift': return f.esc(r.shiftType);
-        case 'clockIn': return f.esc(r.clockIn || '-');
-        case 'clockOut': return f.esc(r.clockOut || '-');
+        case 'clockIn': return f.esc(r.clockIn ? f.roundTimeHHMM(r.clockIn) : '-');
+        case 'clockOut': return f.esc(r.clockOut ? f.roundTimeHHMM(r.clockOut) : '-');
         case 'status': return f.esc(c.status);
         case 'total': return f.minToHHMM(c.totalMin);
         case 'extra': return c.extraMin ? f.minToHHMM(c.extraMin) : '-';
@@ -207,7 +207,7 @@ window.Views.reports = function (container) {
     return `
       <div style="${isLast ? '' : 'page-break-after:always;margin-bottom:28px;padding-bottom:20px;border-bottom:2px dashed #d1d5db;'}">
         <h1>${f.esc(coFull)} — Timecard Report${f.esc(shiftLabel)}</h1>
-        <div class="meta"><strong>Employee:</strong> ${f.esc(emp.fullName)} (${f.esc(emp.empId)}) · <strong>Type:</strong> ${f.esc(emp.designation)} · <strong>Shift:</strong> ${f.esc(emp.shiftType)} · <strong>Period:</strong> ${f.esc(dateTag)}</div>
+        <div class="meta"><strong>Employee:</strong> <span class="emp-name">${f.esc(emp.fullName)}</span> (${f.esc(emp.empId)}) · <strong>Type:</strong> ${f.esc(emp.designation)} · <strong>Shift:</strong> ${f.esc(emp.shiftType)} · <strong>Period:</strong> ${f.esc(dateTag)}</div>
         <table>
           <thead><tr>${cols.map(col => `<th class="${col.cls}">${f.esc(col.label)}</th>`).join('')}</tr></thead>
           <tbody>
@@ -248,8 +248,8 @@ window.Views.reports = function (container) {
       const absent = execRows.filter(x => x.c.status === 'Absent');
 
       const mapVal = ({ r, c }, key) => ({
-        fullName: f.esc(r.fullName), date: f.esc(f.dateWithDay(r.date)), clockIn: f.esc(r.clockIn || '-'),
-        clockOut: f.esc(r.clockOut || '-'), total: f.minToHHMM(c.totalMin),
+        fullName: f.esc(r.fullName), date: f.esc(f.dateWithDay(r.date)), clockIn: f.esc(r.clockIn ? f.roundTimeHHMM(r.clockIn) : '-'),
+        clockOut: f.esc(r.clockOut ? f.roundTimeHHMM(r.clockOut) : '-'), total: f.minToHHMM(c.totalMin),
         extra: c.extraMin ? f.minToHHMM(c.extraMin) : '-', late: c.lateMin ? f.minToHHMM(c.lateMin) : '-',
         early: c.earlyMin ? f.minToHHMM(c.earlyMin) : '-', remarks: f.esc(r.remarks || (['In Punch Miss','Out Punch Miss'].includes(c.status) ? c.status : ''))
       }[key] ?? '');
@@ -295,8 +295,8 @@ window.Views.reports = function (container) {
       const dailyPresent = workerRows.filter(x => x.c.status === 'Present' && x.r.clockIn && x.r.clockOut);
 
       const mapVal = ({ r, c }, key) => ({
-        fullName: f.esc(r.fullName), date: f.esc(f.dateWithDay(r.date)), clockIn: f.esc(r.clockIn || '-'),
-        clockOut: f.esc(r.clockOut || '-'), total: f.minToHHMM(c.totalMin), remarks: f.esc(r.remarks || (['In Punch Miss','Out Punch Miss'].includes(c.status) ? c.status : ''))
+        fullName: f.esc(r.fullName), date: f.esc(f.dateWithDay(r.date)), clockIn: f.esc(r.clockIn ? f.roundTimeHHMM(r.clockIn) : '-'),
+        clockOut: f.esc(r.clockOut ? f.roundTimeHHMM(r.clockOut) : '-'), total: f.minToHHMM(c.totalMin), remarks: f.esc(r.remarks || (['In Punch Miss','Out Punch Miss'].includes(c.status) ? c.status : ''))
       }[key] ?? '');
 
       const title = `${coPrefix}, Workers (${dateTag})${shiftLabel} Daily Attendance Discrepancy report`;
@@ -313,7 +313,7 @@ window.Views.reports = function (container) {
         <h3 style="margin:18px 0 6px;">2. Single Punch Issue</h3>
         <table>
           <thead><tr><th>Full name</th><th>Date</th><th>Clock In</th><th>Clock Out</th><th>Comment</th></tr></thead>
-          <tbody>${singlePunch.length ? singlePunch.map(({ r, c }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.clockIn || '-')}</td><td>${f.esc(r.clockOut || '-')}</td><td>${f.esc(r.remarks ? `${c.status} — ${r.remarks}` : c.status)}</td></tr>`).join('') : `<tr><td colspan="5" class="muted">No Single Punch Issue</td></tr>`}</tbody>
+          <tbody>${singlePunch.length ? singlePunch.map(({ r, c }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.clockIn ? f.roundTimeHHMM(r.clockIn) : '-')}</td><td>${f.esc(r.clockOut ? f.roundTimeHHMM(r.clockOut) : '-')}</td><td>${f.esc(r.remarks ? `${c.status} — ${r.remarks}` : c.status)}</td></tr>`).join('') : `<tr><td colspan="5" class="muted">No Single Punch Issue</td></tr>`}</tbody>
         </table>
 
         <h3 style="margin:18px 0 6px;">3. Daily Attendance</h3>
@@ -349,7 +349,7 @@ window.Views.reports = function (container) {
                 const tag = c.status === 'Absent' ? 'ABSENT' : c.status === 'In Punch Miss' ? 'IN MP' : c.status === 'Out Punch Miss' ? 'OUT MP' : c.status === 'Missed Punch' ? 'MP' : c.status;
                 return `<td class="num muted">${f.esc(tag)}</td>`;
               }).join('');
-              return `<tr><td><strong>${f.esc(e.fullName)}</strong></td><td>${isFixed ? 'Fixed' : 'Hourly'}</td>${cells}<td class="num"><strong>${isFixed ? `${f.minToHHMM(sumMin)}, ${workedDays} days` : f.minToHHMM(sumMin)}</strong></td></tr>`;
+              return `<tr><td><span class="emp-name">${f.esc(e.fullName)}</span></td><td>${isFixed ? 'Fixed' : 'Hourly'}</td>${cells}<td class="num"><strong>${isFixed ? `${f.minToHHMM(sumMin)}, ${workedDays} days` : f.minToHHMM(sumMin)}</strong></td></tr>`;
             }).join('') : `<tr><td colspan="${dates.length + 3}" class="muted">No employees match this filter.</td></tr>`}
           </tbody>
         </table>
@@ -376,7 +376,7 @@ window.Views.reports = function (container) {
           sum += c.totalMin;
           return `<td class="num">${c.totalMin > 0 ? f.minToHHMM(c.totalMin) : f.esc(c.status)}</td>`;
         }).join('');
-        return `<tr><td><strong>${f.esc(e.fullName)}</strong></td><td>${f.esc(e.designation)}</td><td>${f.esc(e.shiftType)}</td>${cells}<td class="num"><strong>${f.minToHHMM(sum)}</strong></td></tr>`;
+        return `<tr><td><span class="emp-name">${f.esc(e.fullName)}</span></td><td>${f.esc(e.designation)}</td><td>${f.esc(e.shiftType)}</td>${cells}<td class="num"><strong>${f.minToHHMM(sum)}</strong></td></tr>`;
       }).join('')}</tbody></table>
       ${pgoFooter()}`;
     return { title: `${cyc.cycleId}${shiftLabel} Attendance Grid`, html, landscape: true };
@@ -426,6 +426,8 @@ window.Views.reports = function (container) {
 
           ${genMode === 'by_type' ? `
             <div class="row gap-xs wrap">
+              <button type="button" id="rpTypeAll" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">All</button>
+              <button type="button" id="rpTypeNone" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Clear</button>
               ${availableTypes.map(t => `
                 <label class="row gap-xs tiny" style="background:#fff;padding:3px 8px;border-radius:6px;border:1px solid #cbd5e1;cursor:pointer;">
                   <input type="checkbox" data-rp-type="${f.esc(t)}" ${selectedTypes.has(t) ? 'checked' : ''} /> ${f.esc(t)}
@@ -449,10 +451,11 @@ window.Views.reports = function (container) {
             <label class="row gap-xs tiny" style="background:#fff;padding:2px 7px;border-radius:5px;border:1px solid #cbd5e1;cursor:pointer;">
               <input type="checkbox" data-rp-col="${col.key}" ${activeColSet.has(col.key) ? 'checked' : ''} /> ${f.esc(col.label)}
             </label>`).join('')}
+          <button type="button" id="colPresetAll" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Select All</button>
+          <button type="button" id="colPresetNone" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Clear</button>
           ${reportType === 'individual' ? `
-            <button id="colPresetAll" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">All</button>
-            <button id="colPresetNoLeave" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Hide PTO/SL/LWP</button>
-            <button id="colPresetWithLeave" class="btn btn-sky btn-sm" style="padding:2px 8px;font-size:11px;">Show PTO/SL/LWP</button>
+            <button type="button" id="colPresetNoLeave" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Hide PTO/SL/LWP</button>
+            <button type="button" id="colPresetWithLeave" class="btn btn-sky btn-sm" style="padding:2px 8px;font-size:11px;">Show PTO/SL/LWP</button>
           ` : ''}
         </div>
       ` : ''}
@@ -488,8 +491,20 @@ window.Views.reports = function (container) {
     });
   });
 
+  document.getElementById('rpTypeAll')?.addEventListener('click', () => {
+    window._reportSelectedTypes = new Set(availableTypes);
+    window.Views.reports(container);
+  });
+  document.getElementById('rpTypeNone')?.addEventListener('click', () => {
+    window._reportSelectedTypes = new Set();
+    window.Views.reports(container);
+  });
   document.getElementById('colPresetAll')?.addEventListener('click', () => {
-    window._reportColState[reportType] = new Set(TIMECARD_COLS.map(c => c.key));
+    window._reportColState[reportType] = new Set(activeColDefs.map(c => c.key));
+    window.Views.reports(container);
+  });
+  document.getElementById('colPresetNone')?.addEventListener('click', () => {
+    window._reportColState[reportType] = new Set();
     window.Views.reports(container);
   });
   document.getElementById('colPresetNoLeave')?.addEventListener('click', () => {
@@ -513,7 +528,7 @@ window.Views.reports = function (container) {
       const totalLwp = rows.reduce((s, r) => s + Number(r.lwpMin || 0), 0);
 
       const valFor = (r, c, key) => ({
-        date: f.dateWithDay(r.date), shift: r.shiftType, clockIn: r.clockIn || '-', clockOut: r.clockOut || '-',
+        date: f.dateWithDay(r.date), shift: r.shiftType, clockIn: r.clockIn ? f.roundTimeHHMM(r.clockIn) : '-', clockOut: r.clockOut ? f.roundTimeHHMM(r.clockOut) : '-',
         status: c.status, total: f.minToHHMM(c.totalMin), extra: c.extraMin ? f.minToHHMM(c.extraMin) : '-',
         late: c.lateMin ? f.minToHHMM(c.lateMin) : '-', early: c.earlyMin ? f.minToHHMM(c.earlyMin) : '-',
         pto: r.ptoMin ? f.minToHHMM(r.ptoMin) : '-', sl: r.slMin ? f.minToHHMM(r.slMin) : '-',

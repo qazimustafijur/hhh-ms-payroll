@@ -1,45 +1,94 @@
 /**
  * js/views/employees.js
- * Add & edit employees with full variable attributes (rate, designation, shift Day/Night,
- * payment method, payroll cap, weekly Mon-Sun schedule, exception flags).
- * Maker changes stage into Pending_Changes for Approver review.
+ * Employees Directory with:
+ * - Bigger bold employee names (.emp-name)
+ * - Clickable sorting on every column
+ * - Select All + per-row checkboxes + Batch Edit Selected modal
+ * - Opt-in Late In / Early Out toggle (OFF by default for both Hourly & Executives)
+ * - Saved Payment Split config (Payroll / Check fixed $, Cash = remainder; blank/0 + ticked = full payable)
  */
 window.Views = window.Views || {};
 window.Views.employees = function (container) {
   const st = window.AppState;
   const f = window.Fmt;
-  const list = st.employees.filter(e => st.companyFilter === 'ALL' || e.company === st.companyFilter);
+  const S = window.TableSort;
+  window._empSelected = window._empSelected instanceof Set ? window._empSelected : new Set();
+  const sel = window._empSelected;
+
+  const rawList = st.employees.filter(e => st.companyFilter === 'ALL' || e.company === st.companyFilter);
+  const list = S.apply(rawList, 'employees', {
+    empId: e => e.empId,
+    fullName: e => e.fullName,
+    company: e => e.company,
+    shiftType: e => e.shiftType,
+    designation: e => e.designation,
+    payType: e => e.payType,
+    rate: e => Number(e.rate || 0),
+    payrollCap: e => Number(e.payrollCap || 0),
+    paymentMethod: e => e.paymentMethod,
+    trackLateEarly: e => e.exceptionFlags?.trackLateEarly ? 1 : 0,
+    status: e => e.status
+  });
+
   const canEdit = window.Auth.hasRole('MAKER');
+  const visibleIds = list.map(e => String(e.empId));
+  const selectedVisible = visibleIds.filter(id => sel.has(id));
+  const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
+
+  const splitBadge = (e) => {
+    const sp = e.exceptionFlags?.splitConfig;
+    if (!sp || (!sp.payrollEnabled && !sp.checkEnabled)) return f.esc(e.paymentMethod);
+    const parts = [];
+    if (sp.payrollEnabled) parts.push(`PR:${Number(sp.payrollAmount) > 0 ? f.money(sp.payrollAmount) : 'Full'}`);
+    if (sp.checkEnabled) parts.push(`CK:${Number(sp.checkAmount) > 0 ? f.money(sp.checkAmount) : 'Full'}`);
+    return `<span class="tiny">${parts.join(' + ')} + Cash rem.</span>`;
+  };
 
   container.innerHTML = `
     <div class="card">
       <div class="row between wrap gap-sm mb-sm">
         <div>
-          <h3 class="card-title" style="margin:0;">Employees Directory</h3>
+          <h3 class="card-title" style="margin:0;">Employees Directory (${list.length})</h3>
           <div class="tiny muted">Maker edits are staged for <strong>Approver</strong> sign-off before updating Master.</div>
         </div>
-        ${canEdit ? `<button id="addEmpBtn" class="btn btn-primary btn-sm">+ Add Employee</button>` : ''}
+        <div class="row gap-xs wrap">
+          ${canEdit && selectedVisible.length > 0 ? `<button id="batchEditEmpBtn" class="btn btn-sky btn-sm">Batch Edit Selected (${selectedVisible.length})</button>` : ''}
+          ${canEdit ? `<button id="addEmpBtn" class="btn btn-primary btn-sm">+ Add Employee</button>` : ''}
+        </div>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Name</th><th>Company</th><th>Shift</th><th>Designation</th>
-              <th>Pay Type</th><th class="num">Rate</th><th class="num">Payroll Cap</th><th>Payment</th><th>Status</th><th></th>
+              ${canEdit ? `<th style="width:32px;"><input type="checkbox" id="empSelectAll" title="Select All" ${allSelected ? 'checked' : ''} /></th>` : ''}
+              ${S.th('ID', 'employees', 'empId')}
+              ${S.th('Name', 'employees', 'fullName')}
+              ${S.th('Company', 'employees', 'company')}
+              ${S.th('Shift', 'employees', 'shiftType')}
+              ${S.th('Designation', 'employees', 'designation')}
+              ${S.th('Pay Type', 'employees', 'payType')}
+              ${S.th('Rate', 'employees', 'rate', 'num')}
+              ${S.th('Payroll Cap', 'employees', 'payrollCap', 'num')}
+              ${S.th('Payment / Split', 'employees', 'paymentMethod')}
+              ${S.th('Late/Early', 'employees', 'trackLateEarly')}
+              ${S.th('Status', 'employees', 'status')}
+              <th></th>
             </tr>
           </thead>
           <tbody>
             ${list.map(e => `
               <tr>
+                ${canEdit ? `<td><input type="checkbox" data-emp-sel="${f.esc(e.empId)}" ${sel.has(String(e.empId)) ? 'checked' : ''} /></td>` : ''}
                 <td>${f.esc(e.empId)}</td>
-                <td><strong>${f.esc(e.fullName)}</strong></td>
+                <td><span class="emp-name">${f.esc(e.fullName)}</span></td>
                 <td><span class="pill ${e.company === 'MS' ? 'pill-sky' : 'pill-green'}">${f.esc(e.company)}</span></td>
                 <td><span class="pill ${e.shiftType === 'Night' ? 'pill-amber' : 'pill-soft'}">${f.esc(e.shiftType)}</span></td>
                 <td>${f.esc(e.designation)}</td>
                 <td>${f.esc(e.payType)}</td>
                 <td class="num">${f.money(e.rate)}</td>
                 <td class="num">${e.payrollCap || '-'}</td>
-                <td>${f.esc(e.paymentMethod)}</td>
+                <td>${splitBadge(e)}</td>
+                <td>${e.exceptionFlags?.trackLateEarly ? '<span class="pill pill-amber">ON</span>' : '<span class="tiny muted">OFF</span>'}</td>
                 <td><span class="pill ${e.status === 'Active' ? 'pill-green' : 'pill-red'}">${f.esc(e.status)}</span></td>
                 <td>${canEdit ? `<button class="btn btn-sm btn-soft" data-edit-emp="${f.esc(e.empId)}">Edit</button>` : ''}</td>
               </tr>`).join('')}
@@ -49,13 +98,32 @@ window.Views.employees = function (container) {
     </div>
   `;
 
+  S.bind(container, 'employees', () => window.Views.employees(container));
+
+  document.getElementById('empSelectAll')?.addEventListener('change', (ev) => {
+    if (ev.target.checked) visibleIds.forEach(id => sel.add(id));
+    else visibleIds.forEach(id => sel.delete(id));
+    window.Views.employees(container);
+  });
+  document.querySelectorAll('[data-emp-sel]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) sel.add(cb.dataset.empSel);
+      else sel.delete(cb.dataset.empSel);
+      window.Views.employees(container);
+    });
+  });
+
   const openEditor = (emp) => {
     const isNew = !emp;
     const e = emp || {
       empId: '', fullName: '', cloudName: '', company: 'HHH', shiftType: 'Day',
       designation: 'Hourly', payType: 'Hourly', rate: 17, payrollCap: 0,
       paymentMethod: 'Check', status: 'Active', remarks: '',
-      exceptionFlags: { satRelaxed: false, salesManualOut: false, hourlyMealDeduct30: false },
+      exceptionFlags: {
+        trackLateEarly: false, noPunchRequired: false, satRelaxed: false,
+        salesManualOut: false, hourlyMealDeduct30: false,
+        splitConfig: { payrollEnabled: false, payrollAmount: '', checkEnabled: false, checkAmount: '' }
+      },
       schedule: {
         Mon: { in: '09:00', out: '18:00', off: false }, Tue: { in: '09:00', out: '18:00', off: false },
         Wed: { in: '09:00', out: '18:00', off: false }, Thu: { in: '09:00', out: '18:00', off: false },
@@ -63,13 +131,14 @@ window.Views.employees = function (container) {
         Sun: { in: '', out: '', off: true }
       }
     };
+    const sp = e.exceptionFlags?.splitConfig || {};
 
     const schedRows = window.APP_CONFIG.DAYS.map(d => {
       const sd = (e.schedule && e.schedule[d]) || { in: '', out: '', off: false };
       return `<tr>
         <td><strong>${d}</strong></td>
-        <td><input type="time" class="input input-sm" data-sd-in="${d}" value="${f.esc(sd.in || '')}" /></td>
-        <td><input type="time" class="input input-sm" data-sd-out="${d}" value="${f.esc(sd.out || '')}" /></td>
+        <td><input type="time" class="input input-sm" data-sd-in="${d}" value="${f.esc(f.roundTimeHHMM(sd.in || ''))}" /></td>
+        <td><input type="time" class="input input-sm" data-sd-out="${d}" value="${f.esc(f.roundTimeHHMM(sd.out || ''))}" /></td>
         <td><label><input type="checkbox" data-sd-off="${d}" ${sd.off ? 'checked' : ''} /> OFF</label></td>
       </tr>`;
     }).join('');
@@ -98,7 +167,7 @@ window.Views.employees = function (container) {
         </div>
         <div class="field"><label>Rate ($)</label><input id="emRate" type="number" step="0.01" class="input" value="${e.rate}" /></div>
         <div class="field"><label>Payroll Cap ($ or hrs)</label><input id="emCap" type="number" step="0.01" class="input" value="${e.payrollCap || 0}" /></div>
-        <div class="field"><label>Payment Method</label>
+        <div class="field"><label>Legacy Payment Method</label>
           <select id="emPayMethod" class="input">
             ${['Payroll', 'DD', 'Check', 'Cash', 'Split'].map(x => `<option value="${x}" ${e.paymentMethod === x ? 'selected' : ''}>${x}</option>`).join('')}
           </select>
@@ -108,10 +177,27 @@ window.Views.employees = function (container) {
         </div>
       </div>
 
+      <div style="margin-top:12px;padding:10px 12px;background:var(--sky-soft);border:1px solid var(--sky-border);border-radius:8px;">
+        <div class="tiny" style="font-weight:700;color:var(--sky);margin-bottom:6px;">Saved Payment Split (Overrides Legacy Payment Method)</div>
+        <div class="row gap-md wrap">
+          <label class="row gap-xs tiny">
+            <input type="checkbox" id="emSpPrOn" ${sp.payrollEnabled ? 'checked' : ''} /> <strong>Payroll</strong>
+            <input type="number" step="0.01" id="emSpPrAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" value="${sp.payrollAmount || ''}" />
+          </label>
+          <label class="row gap-xs tiny">
+            <input type="checkbox" id="emSpCkOn" ${sp.checkEnabled ? 'checked' : ''} /> <strong>Check</strong>
+            <input type="number" step="0.01" id="emSpCkAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" value="${sp.checkAmount || ''}" />
+          </label>
+        </div>
+        <div class="tiny muted mt-xs">Payroll/Check amounts are fixed. <strong>Cash</strong> gets the remainder. If a method is ticked with no amount (or 0), the full payable goes to that method.</div>
+      </div>
+
       <h4 class="mt-sm mb-sm" style="margin-bottom:6px;">Weekly Shift Schedule (Variable per Employee)</h4>
       <div class="table-wrap"><table><thead><tr><th>Day</th><th>Scheduled In</th><th>Scheduled Out</th><th>Off Day</th></tr></thead><tbody>${schedRows}</tbody></table></div>
 
       <div class="row gap-md wrap mt-sm">
+        <label class="tiny"><input type="checkbox" id="emTrackLateEarly" ${e.exceptionFlags?.trackLateEarly ? 'checked' : ''} /> <strong>Track Late In / Early Out</strong> (OFF by default)</label>
+        <label class="tiny"><input type="checkbox" id="emNoPunch" ${e.exceptionFlags?.noPunchRequired ? 'checked' : ''} /> No Punch Required (Mgmt / Home Office)</label>
         <label class="tiny"><input type="checkbox" id="emSatRelax" ${e.exceptionFlags?.satRelaxed ? 'checked' : ''} /> Relaxed Saturday Out</label>
         <label class="tiny"><input type="checkbox" id="emSalesOut" ${e.exceptionFlags?.salesManualOut ? 'checked' : ''} /> Sales (Cloud IN / Manual OUT)</label>
         <label class="tiny"><input type="checkbox" id="emMeal30" ${e.exceptionFlags?.hourlyMealDeduct30 ? 'checked' : ''} /> Deduct 30 min/shift meal break</label>
@@ -126,11 +212,13 @@ window.Views.employees = function (container) {
           const schedule = {};
           window.APP_CONFIG.DAYS.forEach(d => {
             schedule[d] = {
-              in: document.querySelector(`[data-sd-in="${d}"]`).value,
-              out: document.querySelector(`[data-sd-out="${d}"]`).value,
+              in: f.roundTimeHHMM(document.querySelector(`[data-sd-in="${d}"]`).value),
+              out: f.roundTimeHHMM(document.querySelector(`[data-sd-out="${d}"]`).value),
               off: document.querySelector(`[data-sd-off="${d}"]`).checked
             };
           });
+          const prAmtRaw = document.getElementById('emSpPrAmt').value.trim();
+          const ckAmtRaw = document.getElementById('emSpCkAmt').value.trim();
           const payload = {
             empId: document.getElementById('emId').value.trim(),
             fullName: document.getElementById('emName').value.trim(),
@@ -145,9 +233,17 @@ window.Views.employees = function (container) {
             status: document.getElementById('emStatus').value,
             schedule,
             exceptionFlags: {
+              trackLateEarly: document.getElementById('emTrackLateEarly').checked,
+              noPunchRequired: document.getElementById('emNoPunch').checked,
               satRelaxed: document.getElementById('emSatRelax').checked,
               salesManualOut: document.getElementById('emSalesOut').checked,
-              hourlyMealDeduct30: document.getElementById('emMeal30').checked
+              hourlyMealDeduct30: document.getElementById('emMeal30').checked,
+              splitConfig: {
+                payrollEnabled: document.getElementById('emSpPrOn').checked,
+                payrollAmount: prAmtRaw === '' ? 0 : Number(prAmtRaw),
+                checkEnabled: document.getElementById('emSpCkOn').checked,
+                checkAmount: ckAmtRaw === '' ? 0 : Number(ckAmtRaw)
+              }
             },
             reason: document.getElementById('emReason').value.trim(),
             applyImmediately: document.getElementById('emDirect')?.checked || false
@@ -162,7 +258,123 @@ window.Views.employees = function (container) {
     ]);
   };
 
+  const openBatchEditor = () => {
+    const targets = selectedVisible.map(id => st.employees.find(e => String(e.empId) === id)).filter(Boolean);
+    if (!targets.length) return;
+    const triSelect = (id, label) => `
+      <div class="field"><label>${label}</label>
+        <select id="${id}" class="input input-sm">
+          <option value="NO_CHANGE">(No Change)</option>
+          <option value="ON">Turn ON</option>
+          <option value="OFF">Turn OFF</option>
+        </select>
+      </div>`;
+
+    window.App.openModal(`Batch Edit Selected (${targets.length} employees)`, `
+      <div class="tiny muted mb-sm">Leave any field as <strong>(No Change)</strong> / blank to keep each employee's current value.</div>
+      <div class="form-grid">
+        <div class="field"><label>Shift Type</label>
+          <select id="beShift" class="input"><option value="">(No Change)</option><option value="Day">Day</option><option value="Night">Night</option></select>
+        </div>
+        <div class="field"><label>Designation</label>
+          <select id="beDes" class="input"><option value="">(No Change)</option>${['Management', 'Executive', 'Executive (H)', 'Fixed', 'Hourly'].map(x => `<option value="${x}">${x}</option>`).join('')}</select>
+        </div>
+        <div class="field"><label>Pay Type</label>
+          <select id="bePayType" class="input"><option value="">(No Change)</option><option value="CycleFixed">Cycle Fixed</option><option value="Hourly">Hourly</option></select>
+        </div>
+        <div class="field"><label>Rate ($)</label><input id="beRate" type="number" step="0.01" class="input" placeholder="(No Change)" /></div>
+        <div class="field"><label>Payroll Cap</label><input id="beCap" type="number" step="0.01" class="input" placeholder="(No Change)" /></div>
+        <div class="field"><label>Legacy Payment Method</label>
+          <select id="bePayMethod" class="input"><option value="">(No Change)</option>${['Payroll', 'DD', 'Check', 'Cash', 'Split'].map(x => `<option value="${x}">${x}</option>`).join('')}</select>
+        </div>
+        <div class="field"><label>Status</label>
+          <select id="beStatus" class="input"><option value="">(No Change)</option><option value="Active">Active</option><option value="Left">Left / Inactive</option></select>
+        </div>
+      </div>
+
+      <h4 class="mt-sm mb-sm" style="margin-bottom:6px;">Exception Flags</h4>
+      <div class="form-grid">
+        ${triSelect('beTrackLateEarly', 'Track Late In / Early Out')}
+        ${triSelect('beNoPunch', 'No Punch Required')}
+        ${triSelect('beSatRelax', 'Relaxed Saturday Out')}
+        ${triSelect('beMeal30', 'Deduct 30m Meal Break')}
+      </div>
+
+      <div style="margin-top:12px;padding:10px 12px;background:var(--sky-soft);border:1px solid var(--sky-border);border-radius:8px;">
+        <label class="tiny row gap-xs"><input type="checkbox" id="beUpdateSplit" /> <strong>Update Saved Payment Split for all selected</strong></label>
+        <div class="row gap-md wrap mt-xs">
+          <label class="row gap-xs tiny"><input type="checkbox" id="beSpPrOn" /> Payroll <input type="number" step="0.01" id="beSpPrAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" /></label>
+          <label class="row gap-xs tiny"><input type="checkbox" id="beSpCkOn" /> Check <input type="number" step="0.01" id="beSpCkAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" /></label>
+        </div>
+      </div>
+
+      <div class="field mt-sm"><label>Reason / Note for Approver</label><input id="beReason" class="input" placeholder="Batch update reason" /></div>
+      ${window.Auth.hasRole('ADMIN') ? `<label class="tiny mt-xs row gap-xs"><input type="checkbox" id="beDirect" /> Admin override: Apply immediately without staging</label>` : ''}
+    `, [
+      { label: 'Cancel', cls: 'btn-soft', onClick: () => window.App.closeModal() },
+      { label: `Apply to ${targets.length} Employees`, cls: 'btn-primary', onClick: async () => {
+        const shift = document.getElementById('beShift').value;
+        const des = document.getElementById('beDes').value;
+        const payType = document.getElementById('bePayType').value;
+        const rateRaw = document.getElementById('beRate').value.trim();
+        const capRaw = document.getElementById('beCap').value.trim();
+        const payMethod = document.getElementById('bePayMethod').value;
+        const status = document.getElementById('beStatus').value;
+        const reason = document.getElementById('beReason').value.trim() || 'Batch employee update';
+        const direct = document.getElementById('beDirect')?.checked || false;
+        const triApply = (cur, id) => {
+          const v = document.getElementById(id).value;
+          return v === 'ON' ? true : v === 'OFF' ? false : Boolean(cur);
+        };
+        const updSplit = document.getElementById('beUpdateSplit').checked;
+        const newSplit = updSplit ? {
+          payrollEnabled: document.getElementById('beSpPrOn').checked,
+          payrollAmount: document.getElementById('beSpPrAmt').value.trim() === '' ? 0 : Number(document.getElementById('beSpPrAmt').value),
+          checkEnabled: document.getElementById('beSpCkOn').checked,
+          checkAmount: document.getElementById('beSpCkAmt').value.trim() === '' ? 0 : Number(document.getElementById('beSpCkAmt').value)
+        } : null;
+
+        try {
+          let done = 0;
+          for (const emp of targets) {
+            const flags = Object.assign({}, emp.exceptionFlags || {});
+            flags.trackLateEarly = triApply(flags.trackLateEarly, 'beTrackLateEarly');
+            flags.noPunchRequired = triApply(flags.noPunchRequired, 'beNoPunch');
+            flags.satRelaxed = triApply(flags.satRelaxed, 'beSatRelax');
+            flags.hourlyMealDeduct30 = triApply(flags.hourlyMealDeduct30, 'beMeal30');
+            if (newSplit) flags.splitConfig = newSplit;
+
+            const payload = {
+              empId: emp.empId,
+              fullName: emp.fullName,
+              cloudName: emp.cloudName,
+              company: emp.company,
+              shiftType: shift || emp.shiftType,
+              designation: des || emp.designation,
+              payType: payType || emp.payType,
+              rate: rateRaw !== '' ? Number(rateRaw) : Number(emp.rate || 0),
+              payrollCap: capRaw !== '' ? Number(capRaw) : Number(emp.payrollCap || 0),
+              paymentMethod: payMethod || emp.paymentMethod,
+              status: status || emp.status,
+              schedule: emp.schedule,
+              exceptionFlags: flags,
+              reason,
+              applyImmediately: direct
+            };
+            await window.API.call('submitEmployeeChange', payload);
+            done++;
+          }
+          sel.clear();
+          window.App.closeModal();
+          await window.App.refreshBootstrap();
+          f.toast(`Updated ${done} employees (${direct ? 'committed' : 'submitted for approval'}).`);
+        } catch (err) { f.toast(err.message, true); }
+      }}
+    ]);
+  };
+
   document.getElementById('addEmpBtn')?.addEventListener('click', () => openEditor(null));
+  document.getElementById('batchEditEmpBtn')?.addEventListener('click', openBatchEditor);
   document.querySelectorAll('[data-edit-emp]').forEach(btn => {
     btn.addEventListener('click', () => {
       const emp = st.employees.find(x => x.empId === btn.dataset.editEmp);
