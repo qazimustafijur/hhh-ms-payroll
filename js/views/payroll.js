@@ -1,16 +1,19 @@
 /**
  * js/views/payroll.js
  * Salary Sheet with:
- * - Bigger bold employee names (.emp-name)
- * - Clickable sorting on every column
- * - Real Excel (.xlsx) Export via SheetJS (grouped Final Salary Sheet + subtotals + grand totals + PaperlessGo)
- * - PDF Final Salary Sheet, Print Salary Sheet, and QBO CSV Export
+ * - Richly formatted Excel (.xlsx) export via ExcelJS with LIVE Excel formulas (=ROUND, =SUM),
+ *   borders, PGO light green/sky fills, currency formatting, auto widths, landscape print setup
+ * - Negative Cash over-split safety guard (red row highlight + banner + blocks Approve & Lock)
+ * - Select All + row checkboxes + Batch Edit (Adjustment / Loan Ded / Reset Overrides)
+ * - Automatic 1-click Undo button (CycleUndo stack)
+ * - Bigger bold .emp-name & clickable sorting on every column
  */
 window.Views = window.Views || {};
 window.Views.payroll = function (container) {
   const st = window.AppState;
   const f = window.Fmt;
   const S = window.TableSort;
+  const U = window.CycleUndo;
   const cyc = st.activeCycle;
   if (!cyc) {
     container.innerHTML = `<div class="card"><p class="muted">Select or create a pay cycle from <strong>Dashboard &amp; Cycles</strong> first.</p></div>`;
@@ -18,6 +21,9 @@ window.Views.payroll = function (container) {
   }
 
   cyc.payrollOverrides = cyc.payrollOverrides || {};
+  window._prSelected = window._prSelected instanceof Set ? window._prSelected : new Set();
+  const prSel = window._prSelected;
+
   const emps = st.employees.filter(e => e.company === cyc.company && e.status === 'Active');
   const rawLines = emps.map(e => window.RulesEngine.computePayrollLine(e, cyc.timecards, st.rules, st.loans, cyc.payrollOverrides[e.empId]));
 
@@ -45,6 +51,12 @@ window.Views.payroll = function (container) {
   }), { gross: 0, adj: 0, payable: 0, payroll: 0, check: 0, cash: 0 });
   cyc.totals = totals;
 
+  const overSplits = rawLines.filter(l => l.cash < -0.005);
+  const visibleIds = lines.map(l => String(l.emp.empId));
+  const selectedVisible = visibleIds.filter(id => prSel.has(id));
+  const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
+  const undoCount = U.count(cyc);
+
   const isApproved = cyc.status === 'APPROVED_LOCKED';
   const canEditTotals = window.Auth.canEditCycle(cyc);
   const canSubmit = window.Auth.hasRole('MAKER') && cyc.status === 'DRAFT';
@@ -66,6 +78,12 @@ window.Views.payroll = function (container) {
       <div class="kpi-card sky"><div class="kpi-label">Payroll / Check / Cash</div><div class="kpi-value" style="font-size:15px;">${f.money(totals.payroll)} / ${f.money(totals.check)} / ${f.money(totals.cash)}</div></div>
     </div>
 
+    ${overSplits.length > 0 ? `
+      <div class="warn-banner">
+        Over-split warning: ${overSplits.length} employee${overSplits.length > 1 ? 's have' : ' has'} negative Cash (${overSplits.map(l => f.esc(l.emp.fullName)).join(', ')}). Fix Payroll/Check amounts before approving.
+      </div>
+    ` : ''}
+
     <div class="card mb-sm">
       <div class="row between wrap gap-sm">
         <div>
@@ -73,11 +91,12 @@ window.Views.payroll = function (container) {
           <div class="tiny muted">Workflow: Maker → Checker (edit until approved) → Approver (edit anytime) · Status: ${window.Views._statusPill(cyc.status)}</div>
         </div>
         <div class="row gap-xs wrap">
+          ${canEditTotals && undoCount > 0 ? `<button id="prUndoBtn" class="btn btn-soft btn-sm">Undo (${undoCount})</button>` : ''}
           ${!canEditTotals ? `<span class="pill pill-amber">${f.esc(editBadge)}</span>` : `<button id="savePayrollBtn" class="btn btn-soft btn-sm">Save Splits</button>`}
           ${canReturn ? `<button id="returnBtn" class="btn btn-danger btn-sm">Return to Draft</button>` : ''}
           ${canSubmit ? `<button id="submitCycleBtn" class="btn btn-primary btn-sm">Submit to Checker</button>` : ''}
           ${canCheck ? `<button id="markCheckedBtn" class="btn btn-sky btn-sm">Mark Checked</button>` : ''}
-          ${canApprove ? `<button id="approveCycleBtn" class="btn btn-primary btn-sm">Approve &amp; Lock</button>` : ''}
+          ${canApprove ? `<button id="approveCycleBtn" class="btn btn-primary btn-sm" ${overSplits.length > 0 ? 'title="Fix negative Cash over-splits first"' : ''}>Approve &amp; Lock</button>` : ''}
           <button id="exportSalaryXlsxBtn" class="btn btn-primary btn-sm">Export Excel (.xlsx)</button>
           <button id="finalSalaryPdfBtn" class="btn btn-sky btn-sm">Final Salary Sheet (PDF)</button>
           <button id="printSalarySheetBtn" class="btn btn-soft btn-sm">Print Salary Sheet</button>
@@ -87,10 +106,23 @@ window.Views.payroll = function (container) {
     </div>
 
     <div class="card">
+      ${canEditTotals && selectedVisible.length > 0 ? `
+        <div class="batch-bar">
+          <span class="tiny"><strong>${selectedVisible.length} selected</strong></span>
+          <input type="number" step="0.01" id="prBatchAdj" class="input input-sm" style="width:110px;" placeholder="Adj. ($)" />
+          <button id="prBatchAdjBtn" class="btn btn-sky btn-sm">Set Adj.</button>
+          <input type="number" step="0.01" id="prBatchLoan" class="input input-sm" style="width:110px;" placeholder="Loan Ded. ($)" />
+          <button id="prBatchLoanBtn" class="btn btn-sky btn-sm">Set Loan</button>
+          <button id="prBatchResetBtn" class="btn btn-danger btn-sm">Reset Overrides to Saved Split</button>
+          <button id="prBatchClearBtn" class="btn btn-soft btn-sm">Clear Selection</button>
+        </div>
+      ` : ''}
+
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
+              ${canEditTotals ? `<th style="width:32px;"><input type="checkbox" id="prSelectAll" title="Select All" ${allSelected ? 'checked' : ''} /></th>` : ''}
               ${S.th('Employee', 'payroll', 'employee')}
               ${S.th('Type', 'payroll', 'designation')}
               ${S.th('Hours / Days', 'payroll', 'hours', 'num')}
@@ -105,8 +137,11 @@ window.Views.payroll = function (container) {
             </tr>
           </thead>
           <tbody>
-            ${lines.map(l => `
-              <tr>
+            ${lines.map(l => {
+              const neg = l.cash < -0.005;
+              return `
+              <tr class="${neg ? 'row-danger' : ''}">
+                ${canEditTotals ? `<td><input type="checkbox" data-pr-sel="${f.esc(l.emp.empId)}" ${prSel.has(String(l.emp.empId)) ? 'checked' : ''} /></td>` : ''}
                 <td><span class="emp-name">${f.esc(l.emp.fullName)}</span><div class="tiny muted">${f.esc(l.emp.shiftType)} · ${f.esc(l.emp.paymentMethod)}</div></td>
                 <td>${f.esc(l.emp.designation)}</td>
                 <td class="num">${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d</td>
@@ -117,8 +152,9 @@ window.Views.payroll = function (container) {
                 <td class="num"><strong>${f.money(l.payable)}</strong></td>
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="payroll" value="${l.payroll}" ${!canEditTotals ? 'disabled' : ''} /></td>
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="check" value="${l.check}" ${!canEditTotals ? 'disabled' : ''} /></td>
-                <td class="num"><strong>${f.money(l.cash)}</strong></td>
-              </tr>`).join('')}
+                <td class="num"><strong>${f.money(l.cash)}</strong>${neg ? `<div><span class="pill pill-red">Over-split</span></div>` : ''}</td>
+              </tr>`;
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -127,9 +163,63 @@ window.Views.payroll = function (container) {
 
   S.bind(container, 'payroll', () => window.Views.payroll(container));
 
+  document.getElementById('prUndoBtn')?.addEventListener('click', () => {
+    if (U.pop(cyc)) {
+      prSel.clear();
+      window.Views.payroll(container);
+      f.toast('Undid last payroll change.');
+    }
+  });
+
   if (canEditTotals) {
+    document.getElementById('prSelectAll')?.addEventListener('change', (ev) => {
+      if (ev.target.checked) visibleIds.forEach(id => prSel.add(id));
+      else visibleIds.forEach(id => prSel.delete(id));
+      window.Views.payroll(container);
+    });
+    document.querySelectorAll('[data-pr-sel]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) prSel.add(cb.dataset.prSel); else prSel.delete(cb.dataset.prSel);
+        window.Views.payroll(container);
+      });
+    });
+    document.getElementById('prBatchClearBtn')?.addEventListener('click', () => {
+      prSel.clear();
+      window.Views.payroll(container);
+    });
+    document.getElementById('prBatchAdjBtn')?.addEventListener('click', () => {
+      const raw = document.getElementById('prBatchAdj').value.trim();
+      if (raw === '') return f.toast('Enter an adjustment amount.', true);
+      U.push(cyc);
+      selectedVisible.forEach(id => {
+        cyc.payrollOverrides[id] = cyc.payrollOverrides[id] || {};
+        cyc.payrollOverrides[id].adjustment = Number(raw);
+      });
+      window.Views.payroll(container);
+      f.toast(`Set adjustment to ${f.money(raw)} for ${selectedVisible.length} employee(s).`);
+    });
+    document.getElementById('prBatchLoanBtn')?.addEventListener('click', () => {
+      const raw = document.getElementById('prBatchLoan').value.trim();
+      if (raw === '') return f.toast('Enter a loan deduction amount.', true);
+      U.push(cyc);
+      selectedVisible.forEach(id => {
+        cyc.payrollOverrides[id] = cyc.payrollOverrides[id] || {};
+        cyc.payrollOverrides[id].loanDeduct = Number(raw);
+      });
+      window.Views.payroll(container);
+      f.toast(`Set loan deduction to ${f.money(raw)} for ${selectedVisible.length} employee(s).`);
+    });
+    document.getElementById('prBatchResetBtn')?.addEventListener('click', () => {
+      if (!confirm(`Reset overrides for ${selectedVisible.length} selected employee(s) back to saved defaults?`)) return;
+      U.push(cyc);
+      selectedVisible.forEach(id => { delete cyc.payrollOverrides[id]; });
+      window.Views.payroll(container);
+      f.toast(`Reset ${selectedVisible.length} employee(s) to saved split defaults.`);
+    });
+
     document.querySelectorAll('[data-po]').forEach(el => {
       el.addEventListener('change', () => {
+        U.push(cyc);
         const id = el.dataset.po;
         cyc.payrollOverrides[id] = cyc.payrollOverrides[id] || {};
         cyc.payrollOverrides[id][el.dataset.f] = Number(el.value || 0);
@@ -141,6 +231,9 @@ window.Views.payroll = function (container) {
   document.getElementById('savePayrollBtn')?.addEventListener('click', () => window.App.saveActiveCycle());
 
   const doTransition = async (status) => {
+    if (status === 'APPROVED_LOCKED' && overSplits.length > 0) {
+      return f.toast(`Cannot approve: ${overSplits.length} employee(s) have negative Cash (over-split).`, true);
+    }
     const note = prompt(`Optional note for changing status to ${status}:`) || '';
     try {
       if (canEditTotals) await window.App.saveActiveCycle(true);
@@ -174,63 +267,205 @@ window.Views.payroll = function (container) {
     }));
   };
 
-  document.getElementById('exportSalaryXlsxBtn')?.addEventListener('click', () => {
+  // Richly formatted Excel (.xlsx) with LIVE formulas via ExcelJS
+  document.getElementById('exportSalaryXlsxBtn')?.addEventListener('click', async () => {
     const coFull = cyc.company === 'MS' ? 'MS Produce Corp' : 'HHH Distribution LLC';
     const groups = buildFinalSalaryGroups();
     const grandAdj = rawLines.reduce((s, l) => s + l.manualAdj, 0);
     const grandLoan = rawLines.reduce((s, l) => s + l.loanDeduct, 0);
-    const round2 = v => Math.round(Number(v || 0) * 100) / 100;
-
-    const aoa = [
-      [`${coFull} — Final Salary & Wages Sheet`],
-      [`Cycle: ${f.dateWithDay(cyc.startDate)} to ${f.dateWithDay(cyc.endDate)}`, '', '', `Pay Date: ${cyc.payDate ? f.dateWithDay(cyc.payDate) : 'TBD'}`, '', '', `Status: ${cyc.status}`],
-      []
-    ];
-    groups.forEach(g => {
-      aoa.push([g.title]);
-      aoa.push(['Emp ID', 'Employee', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash']);
-      g.rows.forEach(l => {
-        aoa.push([
-          l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation,
-          `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`,
-          round2(l.emp.rate), round2(l.gross), round2(l.manualAdj), round2(l.loanDeduct),
-          round2(l.payable), round2(l.payroll), round2(l.check), round2(l.cash)
-        ]);
-      });
-      aoa.push([
-        '', 'Subtotal', '', '', '', '',
-        round2(g.sub.gross), round2(g.sub.adj), round2(g.sub.loan),
-        round2(g.sub.payable), round2(g.sub.payroll), round2(g.sub.check), round2(g.sub.cash)
-      ]);
-      aoa.push([]);
-    });
-    aoa.push([
-      '', 'GRAND TOTAL', '', '', '', '',
-      round2(totals.gross), round2(grandAdj), round2(grandLoan),
-      round2(totals.payable), round2(totals.payroll), round2(totals.check), round2(totals.cash)
-    ]);
-    aoa.push([]);
-    aoa.push(['PaperlessGo', '', 'Prepared by: ________________', '', '', 'Checked by: ________________', '', '', 'Approved by: ________________']);
-
+    const r2 = v => Math.round(Number(v || 0) * 100) / 100;
     const filename = `${cyc.cycleId}_Final_Salary_Sheet.xlsx`;
-    if (window.XLSX) {
-      const ws = window.XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [
-        { wch: 10 }, { wch: 24 }, { wch: 8 }, { wch: 14 }, { wch: 14 },
-        { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 11 }, { wch: 12 },
-        { wch: 12 }, { wch: 12 }, { wch: 12 }
+
+    if (window.ExcelJS) {
+      const wb = new window.ExcelJS.Workbook();
+      wb.creator = 'PaperlessGo Payroll';
+      wb.created = new Date();
+      const ws = wb.addWorksheet('Final Salary Sheet', {
+        pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } },
+        views: [{ showGridLines: true }]
+      });
+
+      ws.columns = [
+        { width: 10 }, { width: 26 }, { width: 9 }, { width: 15 }, { width: 15 },
+        { width: 12 }, { width: 13 }, { width: 13 }, { width: 12 }, { width: 13 },
+        { width: 13 }, { width: 13 }, { width: 13 }
       ];
+
+      const thin = { style: 'thin', color: { argb: 'FFB7C9C4' } };
+      const borderAll = { top: thin, left: thin, bottom: thin, right: thin };
+      const moneyFmt = '$#,##0.00;($#,##0.00);"-"';
+      const fontBase = (opts = {}) => Object.assign({ name: 'Calibri', size: 10, color: { argb: 'FF1F2D2A' } }, opts);
+
+      // Title Banner
+      ws.mergeCells('A1:M1');
+      const titleCell = ws.getCell('A1');
+      titleCell.value = `${coFull} — Final Salary & Wages Sheet`;
+      titleCell.font = fontBase({ size: 15, bold: true, color: { argb: 'FF1F5135' } });
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F4EA' } };
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(1).height = 28;
+
+      // Subtitle Meta Row
+      ws.mergeCells('A2:M2');
+      const subCell = ws.getCell('A2');
+      subCell.value = `Cycle: ${f.dateWithDay(cyc.startDate)} to ${f.dateWithDay(cyc.endDate)}   |   Pay Date: ${cyc.payDate ? f.dateWithDay(cyc.payDate) : 'TBD'}   |   Status: ${cyc.status}`;
+      subCell.font = fontBase({ size: 10, bold: true, color: { argb: 'FF1E7BB8' } });
+      subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F3FB' } };
+      subCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(2).height = 20;
+
+      let rIdx = 4;
+      const subtotalRows = [];
+      const sumCols = ['G', 'H', 'I', 'J', 'K', 'L', 'M'];
+      const headers = ['Emp ID', 'Employee Name', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash'];
+
+      groups.forEach(g => {
+        // Group header
+        ws.mergeCells(`A${rIdx}:M${rIdx}`);
+        const gh = ws.getCell(`A${rIdx}`);
+        gh.value = g.title;
+        gh.font = fontBase({ size: 11, bold: true, color: { argb: 'FF155E75' } });
+        gh.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9EDF7' } };
+        gh.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+        ws.getRow(rIdx).height = 22;
+        for (let c = 1; c <= 13; c++) ws.getCell(rIdx, c).border = borderAll;
+        rIdx++;
+
+        // Column headers
+        const hr = ws.getRow(rIdx);
+        hr.values = headers;
+        hr.height = 20;
+        hr.eachCell((cell, colNum) => {
+          cell.font = fontBase({ bold: true });
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFCFEAD9' } };
+          cell.border = borderAll;
+          cell.alignment = { horizontal: colNum >= 6 ? 'right' : 'left', vertical: 'middle' };
+        });
+        rIdx++;
+
+        const startRow = rIdx;
+        g.rows.forEach((l, idx) => {
+          const isNeg = l.cash < -0.005;
+          const row = ws.getRow(rIdx);
+          row.values = [
+            l.emp.empId,
+            l.emp.fullName,
+            l.emp.shiftType,
+            l.emp.designation,
+            `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`,
+            r2(l.emp.rate),
+            r2(l.gross),
+            r2(l.manualAdj),
+            r2(l.loanDeduct),
+            { formula: `ROUND(G${rIdx}+H${rIdx}-I${rIdx},2)`, result: r2(l.payable) },
+            r2(l.payroll),
+            r2(l.check),
+            { formula: `ROUND(J${rIdx}-K${rIdx}-L${rIdx},2)`, result: r2(l.cash) }
+          ];
+          row.height = 19;
+          const zebra = idx % 2 === 1 ? 'FFF7FBFA' : 'FFFFFFFF';
+          row.eachCell((cell, colNum) => {
+            cell.border = borderAll;
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isNeg ? 'FFFEE2E2' : zebra } };
+            cell.font = fontBase({ bold: colNum === 2 || colNum === 10 || colNum === 13, color: { argb: (isNeg && colNum === 13) ? 'FFB91C1C' : 'FF1F2D2A' } });
+            cell.alignment = { horizontal: colNum >= 6 ? 'right' : 'left', vertical: 'middle' };
+            if (colNum >= 6) cell.numFmt = moneyFmt;
+          });
+          rIdx++;
+        });
+        const endRow = rIdx - 1;
+
+        // Group Subtotal Row (live SUM formulas)
+        const sr = ws.getRow(rIdx);
+        sr.getCell(2).value = 'Subtotal';
+        sumCols.forEach(col => {
+          const keyMap = { G: 'gross', H: 'adj', I: 'loan', J: 'payable', K: 'payroll', L: 'check', M: 'cash' };
+          sr.getCell(col).value = { formula: `SUM(${col}${startRow}:${col}${endRow})`, result: r2(g.sub[keyMap[col]]) };
+        });
+        sr.height = 20;
+        for (let c = 1; c <= 13; c++) {
+          const cell = sr.getCell(c);
+          cell.font = fontBase({ bold: true });
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F4EA' } };
+          cell.border = { top: thin, left: thin, right: thin, bottom: { style: 'medium', color: { argb: 'FF2E8B57' } } };
+          cell.alignment = { horizontal: c >= 6 ? 'right' : 'left', vertical: 'middle' };
+          if (c >= 7) cell.numFmt = moneyFmt;
+        }
+        subtotalRows.push(rIdx);
+        rIdx += 2;
+      });
+
+      // Grand Total Row (live formula summing group subtotals)
+      const gr = ws.getRow(rIdx);
+      gr.getCell(2).value = 'GRAND TOTAL';
+      const grandRes = { G: totals.gross, H: grandAdj, I: grandLoan, J: totals.payable, K: totals.payroll, L: totals.check, M: totals.cash };
+      sumCols.forEach(col => {
+        const expr = subtotalRows.map(srNum => `${col}${srNum}`).join('+');
+        gr.getCell(col).value = { formula: expr || '0', result: r2(grandRes[col]) };
+      });
+      gr.height = 24;
+      for (let c = 1; c <= 13; c++) {
+        const cell = gr.getCell(c);
+        cell.font = fontBase({ size: 11, bold: true, color: { argb: 'FF14532D' } });
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB7DFC4' } };
+        cell.border = { top: { style: 'medium', color: { argb: 'FF2E8B57' } }, left: thin, right: thin, bottom: { style: 'double', color: { argb: 'FF14532D' } } };
+        cell.alignment = { horizontal: c >= 6 ? 'right' : 'left', vertical: 'middle' };
+        if (c >= 7) cell.numFmt = moneyFmt;
+      }
+
+      // PaperlessGo Signature Footer
+      rIdx += 3;
+      const pgoRow = ws.getRow(rIdx);
+      pgoRow.getCell(1).value = 'PaperlessGo';
+      pgoRow.getCell(1).font = fontBase({ size: 11, bold: true, color: { argb: 'FF16A34A' } });
+      rIdx += 2;
+      const sigSpecs = [
+        ['A', 'C', 'Prepared by'],
+        ['E', 'H', 'Checked by'],
+        ['J', 'M', 'Approved by']
+      ];
+      sigSpecs.forEach(([c1, c2, lbl]) => {
+        ws.mergeCells(`${c1}${rIdx}:${c2}${rIdx}`);
+        const cell = ws.getCell(`${c1}${rIdx}`);
+        cell.value = lbl;
+        cell.font = fontBase({ size: 10, bold: true, color: { argb: 'FF475569' } });
+        cell.alignment = { horizontal: 'center', vertical: 'top' };
+        const startC = ws.getColumn(c1).number;
+        const endC = ws.getColumn(c2).number;
+        for (let c = startC; c <= endC; c++) {
+          ws.getCell(rIdx, c).border = { top: { style: 'thin', color: { argb: 'FF64748B' } } };
+        }
+      });
+
+      const buf = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      f.toast('Formatted Excel (.xlsx) with live formulas exported!');
+    } else if (window.XLSX) {
+      const aoa = [
+        [`${coFull} — Final Salary & Wages Sheet`],
+        ['Emp ID', 'Employee', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash'],
+        ...rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, r2(l.emp.rate), r2(l.gross), r2(l.manualAdj), r2(l.loanDeduct), r2(l.payable), r2(l.payroll), r2(l.check), r2(l.cash)])
+      ];
+      const ws = window.XLSX.utils.aoa_to_sheet(aoa);
       const wb = window.XLSX.utils.book_new();
       window.XLSX.utils.book_append_sheet(wb, ws, 'Final Salary Sheet');
       window.XLSX.writeFile(wb, filename);
-      f.toast('Excel salary sheet exported: ' + filename);
+      f.toast('ExcelJS offline; exported basic .xlsx via SheetJS.');
     } else {
       window.PdfExport.downloadCSV(
         filename.replace('.xlsx', '.csv'),
         ['EmpID', 'Employee', 'Shift', 'Type', 'Hours/Days', 'Rate', 'Gross', 'Adj', 'LoanDed', 'Payable', 'Payroll', 'Check', 'Cash'],
         rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, l.emp.rate, l.gross, l.manualAdj, l.loanDeduct, l.payable, l.payroll, l.check, l.cash])
       );
-      f.toast('SheetJS unavailable offline; exported CSV fallback instead.');
+      f.toast('Excel libraries offline; exported CSV fallback.');
     }
   });
 

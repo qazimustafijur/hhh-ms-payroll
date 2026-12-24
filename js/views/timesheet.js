@@ -1,17 +1,18 @@
 /**
  * js/views/timesheet.js
  * Interactive Timesheet Editor:
- * - Rounded HH:MM times (no seconds)
- * - Bigger bold employee names (.emp-name)
- * - Clickable sorting on every column
- * - Multi-select employee filter dropdown (click text = solo filter; tick = multi-select; sticky All/Clear/Apply)
- * - Daily attendance CSV import previews first, then submits for Approver approval.
+ * - Select All + row checkboxes on BOTH Actual Timesheet & Import Preview tables
+ * - Batch Delete Selected, Batch Set Status, Batch Set Shift (filtered rows only)
+ * - Automatic 1-click Undo button (CycleUndo stack)
+ * - Rounded HH:MM times (no seconds), bold .emp-name, clickable column sorting
+ * - Multi-select employee filter dropdown (click text = solo; tick = multi; sticky All/Clear/Apply)
  */
 window.Views = window.Views || {};
 window.Views.timesheet = function (container) {
   const st = window.AppState;
   const f = window.Fmt;
   const S = window.TableSort;
+  const U = window.CycleUndo;
   const cyc = st.activeCycle;
   if (!cyc) {
     container.innerHTML = `<div class="card"><p class="muted">Select or create a pay cycle from <strong>Dashboard &amp; Cycles</strong> first.</p></div>`;
@@ -24,9 +25,19 @@ window.Views.timesheet = function (container) {
     ? 'Approved & Locked (Approver/Admin only)'
     : 'Submitted to Checker (Maker is view-only)';
   const rows = cyc.timecards || [];
+
   window._tsFilter = window._tsFilter || { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
   const tf = window._tsFilter;
   if (!(tf.empIds instanceof Set)) tf.empIds = new Set();
+
+  window._tsSelected = window._tsSelected instanceof Set ? window._tsSelected : new Set();
+  const tsSel = window._tsSelected;
+  // Prune stale indices
+  [...tsSel].forEach(idx => { if (idx < 0 || idx >= rows.length) tsSel.delete(idx); });
+
+  window._pvSelected = window._pvSelected instanceof Set ? window._pvSelected : new Set();
+  const pvSel = window._pvSelected;
+
   const cycleEmpOptions = (() => {
     const map = new Map();
     rows.forEach(t => { if (t.empId) map.set(String(t.empId), String(t.fullName || t.empId)); });
@@ -66,7 +77,17 @@ window.Views.timesheet = function (container) {
     remarks: x => x.t.remarks || ''
   });
 
+  const visibleIndices = filteredEntries.map(x => x.i);
+  const selectedVisible = visibleIndices.filter(i => tsSel.has(i));
+  const allVisibleSelected = visibleIndices.length > 0 && selectedVisible.length === visibleIndices.length;
+
+  const undoCount = U.count(cyc);
   const preview = st.pendingImportPreview && st.pendingImportPreview.cycleId === cyc.cycleId ? st.pendingImportPreview : null;
+  if (preview) {
+    [...pvSel].forEach(idx => { if (idx < 0 || idx >= preview.rows.length) pvSel.delete(idx); });
+  } else {
+    pvSel.clear();
+  }
 
   const computeImportSummary = (list) => {
     const dates = list.map(r => r.date).filter(Boolean).sort();
@@ -90,6 +111,7 @@ window.Views.timesheet = function (container) {
 
   const previewHtml = preview ? (() => {
     const sum = computeImportSummary(preview.rows);
+    const pvAllSel = preview.rows.length > 0 && pvSel.size === preview.rows.length;
     return `
       <div class="card mb-sm" style="border-left:4px solid #38bdf8;background:#f0f9ff;">
         <div class="row between wrap gap-sm mb-sm">
@@ -102,6 +124,7 @@ window.Views.timesheet = function (container) {
             </div>
           </div>
           <div class="row gap-xs wrap">
+            ${pvSel.size > 0 ? `<button id="pvBatchDeleteBtn" class="btn btn-danger btn-sm">Delete Selected (${pvSel.size})</button>` : ''}
             <input id="importReasonInput" class="input input-sm" style="width:200px;" placeholder="Import note / date batch" value="${f.esc(preview.reason || '')}" />
             <button id="submitImportBtn" class="btn btn-primary btn-sm">Submit for Approval</button>
             <button id="discardImportBtn" class="btn btn-danger btn-sm">Discard Preview</button>
@@ -111,6 +134,7 @@ window.Views.timesheet = function (container) {
           <table>
             <thead>
               <tr>
+                <th style="width:32px;"><input type="checkbox" id="pvSelectAll" title="Select All Preview Rows" ${pvAllSel ? 'checked' : ''} /></th>
                 <th>Emp</th><th>Date</th><th>Shift</th><th>Clock In</th><th>Clock Out</th>
                 <th>Status</th><th class="num">Total</th><th class="num">Late</th><th class="num">Early</th><th class="num">Extra</th><th></th>
               </tr>
@@ -121,6 +145,7 @@ window.Views.timesheet = function (container) {
                 const c = window.RulesEngine.computeRow(t, emp, st.rules);
                 return `
                   <tr>
+                    <td><input type="checkbox" data-pv-sel="${i}" ${pvSel.has(i) ? 'checked' : ''} /></td>
                     <td><span class="emp-name">${f.esc(t.fullName)}</span><div class="tiny muted">${f.esc(t.empId)}</div></td>
                     <td><input type="date" class="input input-sm" data-pv="${i}" data-f="date" value="${f.esc(t.date)}" /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
@@ -159,6 +184,7 @@ window.Views.timesheet = function (container) {
               <input id="csvInput" type="file" accept=".csv" class="hidden" />
             </label>
             <button id="addPunchBtn" class="btn btn-primary btn-sm">+ Add Row</button>
+            ${undoCount > 0 ? `<button id="tsUndoBtn" class="btn btn-soft btn-sm" title="Revert last change">Undo (${undoCount})</button>` : ''}
             <button id="saveTimesheetBtn" class="btn btn-soft btn-sm">Save Changes</button>
             ${canSubmitToChecker ? `<button id="submitToCheckerBtn" class="btn btn-primary btn-sm">Submit to Checker</button>` : ''}
           ` : `<span class="pill pill-amber">${f.esc(lockMsg)}</span>`}
@@ -205,13 +231,34 @@ window.Views.timesheet = function (container) {
           <label class="row gap-xs tiny" style="background:var(--sky-soft);padding:4px 8px;border-radius:6px;border:1px solid var(--sky-border);cursor:pointer;">
             <input type="checkbox" id="tsFilterIssues" ${tf.issuesOnly ? 'checked' : ''} /> Issues Only
           </label>
-          <button id="tsFilterClear" class="btn btn-soft btn-sm">Clear</button>
+          <button id="tsFilterClear" class="btn btn-soft btn-sm">Clear Filters</button>
         </div>
       </div>
+
+      ${!locked && selectedVisible.length > 0 ? `
+        <div class="batch-bar">
+          <span class="tiny"><strong>${selectedVisible.length} row${selectedVisible.length > 1 ? 's' : ''} selected</strong></span>
+          <select id="tsBatchStatus" class="input input-sm">
+            <option value="">Set Status...</option>
+            ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}">${s}</option>`).join('')}
+          </select>
+          <button id="tsBatchStatusBtn" class="btn btn-sky btn-sm">Apply Status</button>
+          <select id="tsBatchShift" class="input input-sm">
+            <option value="">Set Shift...</option>
+            <option value="Day">Day</option>
+            <option value="Night">Night</option>
+          </select>
+          <button id="tsBatchShiftBtn" class="btn btn-sky btn-sm">Apply Shift</button>
+          <button id="tsBatchDeleteBtn" class="btn btn-danger btn-sm">Delete Selected (${selectedVisible.length})</button>
+          <button id="tsBatchClearBtn" class="btn btn-soft btn-sm">Clear Selection</button>
+        </div>
+      ` : ''}
+
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
+              ${!locked ? `<th style="width:32px;"><input type="checkbox" id="tsSelectAll" title="Select all filtered rows" ${allVisibleSelected ? 'checked' : ''} /></th>` : ''}
               ${S.th('Emp', 'timesheet', 'emp')}
               ${S.th('Date', 'timesheet', 'date')}
               ${S.th('Shift', 'timesheet', 'shift')}
@@ -227,10 +274,11 @@ window.Views.timesheet = function (container) {
             </tr>
           </thead>
           <tbody>
-            ${filteredEntries.length === 0 ? `<tr><td colspan="12" class="muted">${rows.length ? 'No rows match the current filter.' : 'No approved timecard rows yet. Import a daily CSV to preview and submit for approval, or add rows manually.'}</td></tr>` :
+            ${filteredEntries.length === 0 ? `<tr><td colspan="${locked ? 12 : 13}" class="muted">${rows.length ? 'No rows match the current filter.' : 'No approved timecard rows yet. Import a daily CSV to preview and submit for approval, or add rows manually.'}</td></tr>` :
               filteredEntries.map(({ t, i, c }) => {
                 return `
                   <tr>
+                    ${!locked ? `<td><input type="checkbox" data-ts-sel="${i}" ${tsSel.has(i) ? 'checked' : ''} /></td>` : ''}
                     <td><span class="emp-name">${f.esc(t.fullName)}</span><div class="tiny muted">${f.esc(t.empId)}</div></td>
                     <td><input type="date" class="input input-sm" data-tc="${i}" data-f="date" value="${f.esc(t.date)}" ${locked ? 'disabled' : ''} /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
@@ -262,6 +310,85 @@ window.Views.timesheet = function (container) {
 
   S.bind(container, 'timesheet', () => window.Views.timesheet(container));
 
+  // One-click Undo
+  document.getElementById('tsUndoBtn')?.addEventListener('click', () => {
+    if (U.pop(cyc)) {
+      tsSel.clear();
+      window.Views.timesheet(container);
+      f.toast('Undid last change.');
+    }
+  });
+
+  // Preview table Select All & batch delete
+  document.getElementById('pvSelectAll')?.addEventListener('change', (ev) => {
+    if (!preview) return;
+    if (ev.target.checked) preview.rows.forEach((_, idx) => pvSel.add(idx));
+    else pvSel.clear();
+    window.Views.timesheet(container);
+  });
+  document.querySelectorAll('[data-pv-sel]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const idx = Number(cb.dataset.pvSel);
+      if (cb.checked) pvSel.add(idx); else pvSel.delete(idx);
+      window.Views.timesheet(container);
+    });
+  });
+  document.getElementById('pvBatchDeleteBtn')?.addEventListener('click', () => {
+    if (!preview || !pvSel.size) return;
+    const keep = preview.rows.filter((_, idx) => !pvSel.has(idx));
+    const removed = preview.rows.length - keep.length;
+    pvSel.clear();
+    if (!keep.length) st.pendingImportPreview = null;
+    else st.pendingImportPreview.rows = keep;
+    window.Views.timesheet(container);
+    f.toast(`Removed ${removed} row(s) from import preview.`);
+  });
+
+  // Actual table Select All & batch actions
+  document.getElementById('tsSelectAll')?.addEventListener('change', (ev) => {
+    if (ev.target.checked) visibleIndices.forEach(i => tsSel.add(i));
+    else visibleIndices.forEach(i => tsSel.delete(i));
+    window.Views.timesheet(container);
+  });
+  document.querySelectorAll('[data-ts-sel]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const idx = Number(cb.dataset.tsSel);
+      if (cb.checked) tsSel.add(idx); else tsSel.delete(idx);
+      window.Views.timesheet(container);
+    });
+  });
+  document.getElementById('tsBatchClearBtn')?.addEventListener('click', () => {
+    tsSel.clear();
+    window.Views.timesheet(container);
+  });
+  document.getElementById('tsBatchStatusBtn')?.addEventListener('click', () => {
+    const val = document.getElementById('tsBatchStatus').value;
+    if (!val || !selectedVisible.length) return f.toast('Choose a status first.', true);
+    U.push(cyc);
+    selectedVisible.forEach(i => { cyc.timecards[i].status = val; });
+    window.Views.timesheet(container);
+    f.toast(`Updated status to ${val} on ${selectedVisible.length} row(s).`);
+  });
+  document.getElementById('tsBatchShiftBtn')?.addEventListener('click', () => {
+    const val = document.getElementById('tsBatchShift').value;
+    if (!val || !selectedVisible.length) return f.toast('Choose a shift first.', true);
+    U.push(cyc);
+    selectedVisible.forEach(i => { cyc.timecards[i].shiftType = val; });
+    window.Views.timesheet(container);
+    f.toast(`Updated shift to ${val} on ${selectedVisible.length} row(s).`);
+  });
+  document.getElementById('tsBatchDeleteBtn')?.addEventListener('click', () => {
+    if (!selectedVisible.length) return;
+    if (!confirm(`Delete ${selectedVisible.length} selected timecard row(s)? You can Undo with one click.`)) return;
+    U.push(cyc);
+    const delSet = new Set(selectedVisible);
+    cyc.timecards = cyc.timecards.filter((_, idx) => !delSet.has(idx));
+    tsSel.clear();
+    window.Views.timesheet(container);
+    f.toast(`Deleted ${delSet.size} row(s). Click "Undo" to restore.`);
+  });
+
+  // Preview inline edits
   document.querySelectorAll('[data-pv]').forEach(el => {
     el.addEventListener('change', () => {
       const i = Number(el.dataset.pv);
@@ -282,6 +409,7 @@ window.Views.timesheet = function (container) {
   });
   document.getElementById('discardImportBtn')?.addEventListener('click', () => {
     st.pendingImportPreview = null;
+    pvSel.clear();
     window.Views.timesheet(container);
     f.toast('Import preview discarded.');
   });
@@ -297,13 +425,16 @@ window.Views.timesheet = function (container) {
         reason: st.pendingImportPreview.reason || `Imported ${st.pendingImportPreview.fileName || 'CSV'}`
       });
       st.pendingImportPreview = null;
+      pvSel.clear();
       await window.App.refreshBootstrap();
       f.toast(`Submitted ${res.rowCount} rows for Approver review (${res.requestId}). Not counted in actuals until approved.`);
     } catch (e) { f.toast(e.message, true); }
   });
 
+  // Actual inline edits (auto-pushed to Undo stack)
   document.querySelectorAll('[data-tc]').forEach(el => {
     el.addEventListener('change', () => {
+      U.push(cyc);
       const i = Number(el.dataset.tc);
       const val = (el.dataset.f === 'clockIn' || el.dataset.f === 'clockOut') ? f.roundTimeHHMM(el.value) : el.value;
       cyc.timecards[i][el.dataset.f] = val;
@@ -312,7 +443,10 @@ window.Views.timesheet = function (container) {
   });
   document.querySelectorAll('[data-del-tc]').forEach(btn => {
     btn.addEventListener('click', () => {
-      cyc.timecards.splice(Number(btn.dataset.delTc), 1);
+      U.push(cyc);
+      const idx = Number(btn.dataset.delTc);
+      cyc.timecards.splice(idx, 1);
+      tsSel.delete(idx);
       window.Views.timesheet(container);
     });
   });
@@ -330,6 +464,7 @@ window.Views.timesheet = function (container) {
         reason: `Daily CSV: ${file.name}`,
         rows: imported
       };
+      pvSel.clear();
       window.Views.timesheet(container);
       f.toast(`Preview ready (${imported.length} rows). Review and click "Submit for Approval".`);
     } catch (e) { f.toast(e.message, true); }
@@ -339,6 +474,7 @@ window.Views.timesheet = function (container) {
   document.getElementById('addPunchBtn')?.addEventListener('click', () => {
     const emp = st.employees.find(e => e.company === cyc.company) || st.employees[0];
     if (!emp) return f.toast('Add an employee first.', true);
+    U.push(cyc);
     cyc.timecards.push({
       empId: emp.empId, fullName: emp.fullName, company: emp.company,
       date: cyc.startDate, shiftType: emp.shiftType || 'Day',

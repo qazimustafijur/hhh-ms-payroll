@@ -1,8 +1,7 @@
 /**
  * js/views/approvals.js
- * Approver Queue showing Old -> New diffs for Employee changes
- * AND Preview modal for Daily Attendance CSV imports + Audit Log.
- * Includes clickable column sorting on both tables.
+ * Approver Queue with Select All + Batch Approve/Reject, Old -> New diffs,
+ * Preview modal for Daily Attendance CSV imports, Audit Log, and clickable column sorting.
  */
 window.Views = window.Views || {};
 window.Views.approvals = function (container) {
@@ -11,6 +10,9 @@ window.Views.approvals = function (container) {
   const S = window.TableSort;
   const isApprover = window.Auth.hasRole('APPROVER');
 
+  window._apSelected = window._apSelected instanceof Set ? window._apSelected : new Set();
+  const apSel = window._apSelected;
+
   const pendingList = S.apply(st.pendingChanges, 'approvals_pending', {
     requestId: p => p.requestId,
     type: p => p.entityType,
@@ -18,6 +20,10 @@ window.Views.approvals = function (container) {
     submittedBy: p => p.submittedBy || '',
     status: p => p.status || ''
   });
+
+  const actionableIds = pendingList.filter(p => p.status === 'PENDING').map(p => String(p.requestId));
+  [...apSel].forEach(id => { if (!actionableIds.includes(id)) apSel.delete(id); });
+  const allActionableSelected = actionableIds.length > 0 && actionableIds.every(id => apSel.has(id));
 
   const auditList = S.apply(st.auditLog.slice(0, 80), 'approvals_audit', {
     timestamp: a => a.Timestamp || '',
@@ -52,11 +58,24 @@ window.Views.approvals = function (container) {
 
   container.innerHTML = `
     <div class="card mb-sm">
-      <h3 class="card-title">Pending Approvals (Employee Changes &amp; Daily Attendance Imports)</h3>
+      <div class="row between wrap gap-sm mb-sm">
+        <h3 class="card-title" style="margin:0;">Pending Approvals (Employee Changes &amp; Daily Attendance Imports)</h3>
+      </div>
+
+      ${isApprover && apSel.size > 0 ? `
+        <div class="batch-bar">
+          <span class="tiny"><strong>${apSel.size} pending request${apSel.size > 1 ? 's' : ''} selected</strong></span>
+          <button id="apBatchApproveBtn" class="btn btn-primary btn-sm">Approve Selected (${apSel.size})</button>
+          <button id="apBatchRejectBtn" class="btn btn-danger btn-sm">Reject Selected (${apSel.size})</button>
+          <button id="apBatchClearBtn" class="btn btn-soft btn-sm">Clear Selection</button>
+        </div>
+      ` : ''}
+
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
+              ${isApprover ? `<th style="width:32px;"><input type="checkbox" id="apSelectAll" title="Select all pending" ${allActionableSelected ? 'checked' : ''} /></th>` : ''}
               ${S.th('Request ID', 'approvals_pending', 'requestId')}
               ${S.th('Type / Action', 'approvals_pending', 'type')}
               ${S.th('Target', 'approvals_pending', 'target')}
@@ -67,9 +86,10 @@ window.Views.approvals = function (container) {
             </tr>
           </thead>
           <tbody>
-            ${pendingList.length === 0 ? `<tr><td colspan="7" class="muted">No pending approval requests.</td></tr>` :
+            ${pendingList.length === 0 ? `<tr><td colspan="${isApprover ? 8 : 7}" class="muted">No pending approval requests.</td></tr>` :
               pendingList.map(p => `
                 <tr>
+                  ${isApprover ? `<td>${p.status === 'PENDING' ? `<input type="checkbox" data-ap-sel="${f.esc(p.requestId)}" ${apSel.has(String(p.requestId)) ? 'checked' : ''} />` : ''}</td>` : ''}
                   <td>${f.esc(p.requestId)}</td>
                   <td><span class="pill ${p.entityType === 'ATTENDANCE_IMPORT' ? 'pill-sky' : 'pill-green'}">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? 'ATTENDANCE' : (p.entityType === 'CYCLE_EDIT' ? 'CYCLE EDIT' : 'EMPLOYEE'))}</span><div class="tiny muted">${f.esc(p.action)}</div></td>
                   <td><span class="emp-name">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? p.targetId : (p.newData?.fullName || p.targetId))}</span><div class="tiny muted">${f.esc(p.company)} · ${f.esc(p.targetId)}</div></td>
@@ -121,6 +141,38 @@ window.Views.approvals = function (container) {
 
   S.bind(container, 'approvals_pending', () => window.Views.approvals(container));
   S.bind(container, 'approvals_audit', () => window.Views.approvals(container));
+
+  document.getElementById('apSelectAll')?.addEventListener('change', (ev) => {
+    if (ev.target.checked) actionableIds.forEach(id => apSel.add(id));
+    else apSel.clear();
+    window.Views.approvals(container);
+  });
+  document.querySelectorAll('[data-ap-sel]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) apSel.add(cb.dataset.apSel); else apSel.delete(cb.dataset.apSel);
+      window.Views.approvals(container);
+    });
+  });
+  document.getElementById('apBatchClearBtn')?.addEventListener('click', () => {
+    apSel.clear();
+    window.Views.approvals(container);
+  });
+
+  const runBatchReview = async (decision) => {
+    const ids = [...apSel];
+    if (!ids.length) return;
+    const note = prompt(`Optional note for batch ${decision} (${ids.length} requests):`) || '';
+    try {
+      for (const reqId of ids) {
+        await window.API.call('reviewPendingChange', { requestId: reqId, decision, note });
+      }
+      apSel.clear();
+      await window.App.refreshBootstrap();
+      f.toast(`${ids.length} request(s) ${decision.toLowerCase()}d.`);
+    } catch (e) { f.toast(e.message, true); }
+  };
+  document.getElementById('apBatchApproveBtn')?.addEventListener('click', () => runBatchReview('APPROVE'));
+  document.getElementById('apBatchRejectBtn')?.addEventListener('click', () => runBatchReview('REJECT'));
 
   document.querySelectorAll('[data-preview-req]').forEach(btn => {
     btn.addEventListener('click', () => {

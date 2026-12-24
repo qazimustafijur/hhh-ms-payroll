@@ -15,7 +15,20 @@ window.Views.employees = function (container) {
   window._empSelected = window._empSelected instanceof Set ? window._empSelected : new Set();
   const sel = window._empSelected;
 
-  const rawList = st.employees.filter(e => st.companyFilter === 'ALL' || e.company === st.companyFilter);
+  window._empFilter = window._empFilter || { q: '', status: 'ALL', shift: 'ALL', des: 'ALL' };
+  const ef = window._empFilter;
+  const allDesOpts = [...new Set(st.employees.map(e => String(e.designation || 'Worker')))].sort();
+  const rawList = st.employees.filter(e => {
+    if (st.companyFilter !== 'ALL' && e.company !== st.companyFilter) return false;
+    if (ef.status !== 'ALL' && String(e.status || '') !== ef.status) return false;
+    if (ef.shift !== 'ALL' && String(e.shiftType || 'Day') !== ef.shift) return false;
+    if (ef.des !== 'ALL' && String(e.designation || '') !== ef.des) return false;
+    if (ef.q) {
+      const q = ef.q.toLowerCase();
+      if (!String(e.fullName || '').toLowerCase().includes(q) && !String(e.empId || '').toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
   const list = S.apply(rawList, 'employees', {
     empId: e => e.empId,
     fullName: e => e.fullName,
@@ -55,6 +68,24 @@ window.Views.employees = function (container) {
           ${canEdit && selectedVisible.length > 0 ? `<button id="batchEditEmpBtn" class="btn btn-sky btn-sm">Batch Edit Selected (${selectedVisible.length})</button>` : ''}
           ${canEdit ? `<button id="addEmpBtn" class="btn btn-primary btn-sm">+ Add Employee</button>` : ''}
         </div>
+      </div>
+      <div class="row gap-xs wrap mb-sm">
+        <input id="empFilterQ" type="text" class="input input-sm" style="width:180px;" placeholder="Search name or ID..." value="${f.esc(ef.q)}" />
+        <select id="empFilterStatus" class="input input-sm">
+          <option value="ALL" ${ef.status === 'ALL' ? 'selected' : ''}>All Status</option>
+          <option value="Active" ${ef.status === 'Active' ? 'selected' : ''}>Active Only</option>
+          <option value="Left" ${ef.status === 'Left' ? 'selected' : ''}>Left / Inactive</option>
+        </select>
+        <select id="empFilterShift" class="input input-sm">
+          <option value="ALL" ${ef.shift === 'ALL' ? 'selected' : ''}>All Shifts</option>
+          <option value="Day" ${ef.shift === 'Day' ? 'selected' : ''}>Day</option>
+          <option value="Night" ${ef.shift === 'Night' ? 'selected' : ''}>Night</option>
+        </select>
+        <select id="empFilterDes" class="input input-sm">
+          <option value="ALL" ${ef.des === 'ALL' ? 'selected' : ''}>All Designations</option>
+          ${allDesOpts.map(d => `<option value="${f.esc(d)}" ${ef.des === d ? 'selected' : ''}>${f.esc(d)}</option>`).join('')}
+        </select>
+        <button id="empFilterClear" class="btn btn-soft btn-sm">Clear</button>
       </div>
       <div class="table-wrap">
         <table>
@@ -100,6 +131,14 @@ window.Views.employees = function (container) {
 
   S.bind(container, 'employees', () => window.Views.employees(container));
 
+  document.getElementById('empFilterQ')?.addEventListener('change', e => { ef.q = e.target.value.trim(); window.Views.employees(container); });
+  document.getElementById('empFilterStatus')?.addEventListener('change', e => { ef.status = e.target.value; window.Views.employees(container); });
+  document.getElementById('empFilterShift')?.addEventListener('change', e => { ef.shift = e.target.value; window.Views.employees(container); });
+  document.getElementById('empFilterDes')?.addEventListener('change', e => { ef.des = e.target.value; window.Views.employees(container); });
+  document.getElementById('empFilterClear')?.addEventListener('click', () => {
+    window._empFilter = { q: '', status: 'ALL', shift: 'ALL', des: 'ALL' };
+    window.Views.employees(container);
+  });
   document.getElementById('empSelectAll')?.addEventListener('change', (ev) => {
     if (ev.target.checked) visibleIds.forEach(id => sel.add(id));
     else visibleIds.forEach(id => sel.delete(id));
