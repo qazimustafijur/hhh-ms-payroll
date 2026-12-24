@@ -63,6 +63,8 @@ window.Views.payroll = function (container) {
           ${canSubmit ? `<button id="submitCycleBtn" class="btn btn-primary btn-sm">Submit to Checker</button>` : ''}
           ${canCheck ? `<button id="markCheckedBtn" class="btn btn-sky btn-sm">Mark Checked</button>` : ''}
           ${canApprove ? `<button id="approveCycleBtn" class="btn btn-primary btn-sm">Approve &amp; Lock</button>` : ''}
+          <button id="finalSalaryPdfBtn" class="btn btn-primary btn-sm">Final Salary Sheet (PDF)</button>
+          <button id="printSalarySheetBtn" class="btn btn-sky btn-sm">Print Salary Sheet</button>
           <button id="exportSalaryCsvBtn" class="btn btn-soft btn-sm">Export QBO CSV</button>
         </div>
       </div>
@@ -127,6 +129,86 @@ window.Views.payroll = function (container) {
   document.getElementById('markCheckedBtn')?.addEventListener('click', () => doTransition('CHECKED'));
   document.getElementById('approveCycleBtn')?.addEventListener('click', () => doTransition('APPROVED_LOCKED'));
   document.getElementById('returnBtn')?.addEventListener('click', () => doTransition('DRAFT'));
+
+
+  const buildFinalSalaryGroups = () => {
+    const isExec = l => /executive|management/i.test(String(l.emp.designation || ''));
+    const isFixed = l => !isExec(l) && ['CycleFixed', 'Fixed', 'Monthly'].includes(String(l.emp.payType || ''));
+    const groups = [
+      { title: '1. Management & Executives', rows: lines.filter(isExec) },
+      { title: '2. Fixed Salary Workers', rows: lines.filter(isFixed) },
+      { title: '3. Hourly Workers', rows: lines.filter(l => !isExec(l) && !isFixed(l)) }
+    ].filter(g => g.rows.length > 0);
+    return groups.map(g => ({
+      title: g.title,
+      rows: g.rows,
+      sub: g.rows.reduce((a, l) => ({
+        gross: a.gross + l.gross, adj: a.adj + l.manualAdj, loan: a.loan + l.loanDeduct,
+        payable: a.payable + l.payable, payroll: a.payroll + l.payroll, check: a.check + l.check, cash: a.cash + l.cash
+      }), { gross: 0, adj: 0, loan: 0, payable: 0, payroll: 0, check: 0, cash: 0 })
+    }));
+  };
+
+  document.getElementById('finalSalaryPdfBtn')?.addEventListener('click', () => {
+    const coFull = cyc.company === 'MS' ? 'MS Produce Corp' : 'HHH Distribution LLC';
+    const groups = buildFinalSalaryGroups();
+    const tables = groups.map(g => ({
+      heading: g.title,
+      head: ['Employee', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adj.', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash'],
+      body: g.rows.map(l => [
+        `${l.emp.fullName} (${l.emp.shiftType})`, l.emp.designation,
+        `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, f.money(l.emp.rate),
+        f.money(l.gross), f.money(l.manualAdj), f.money(l.loanDeduct), f.money(l.payable),
+        f.money(l.payroll), f.money(l.check), f.money(l.cash)
+      ]),
+      foot: ['Subtotal', '', '', '', f.money(g.sub.gross), f.money(g.sub.adj), f.money(g.sub.loan), f.money(g.sub.payable), f.money(g.sub.payroll), f.money(g.sub.check), f.money(g.sub.cash)]
+    }));
+    const grandLoan = lines.reduce((s, l) => s + l.loanDeduct, 0);
+    const grandAdj = lines.reduce((s, l) => s + l.manualAdj, 0);
+    window.PdfExport.downloadEmployeePDF({
+      filename: `${cyc.cycleId}_Final_Salary_Sheet.pdf`,
+      title: `${coFull} — Final Salary & Wages Sheet`,
+      subtitle: `Cycle: ${f.dateWithDay(cyc.startDate)} to ${f.dateWithDay(cyc.endDate)} | Pay Date: ${cyc.payDate ? f.dateWithDay(cyc.payDate) : 'TBD'} | Status: ${cyc.status}`,
+      tables,
+      summaryLines: [
+        { label: 'Total Gross Salary', value: f.money(totals.gross) },
+        { label: 'Total Adjustments', value: f.money(grandAdj) },
+        { label: 'Total Loan Deductions', value: f.money(-grandLoan) },
+        { label: 'Net Payable', value: f.money(totals.payable) },
+        { label: 'Split — Payroll / Check / Cash', value: `${f.money(totals.payroll)} / ${f.money(totals.check)} / ${f.money(totals.cash)}` }
+      ],
+      landscape: true
+    });
+  });
+
+  document.getElementById('printSalarySheetBtn')?.addEventListener('click', () => {
+    const coFull = cyc.company === 'MS' ? 'MS Produce Corp' : 'HHH Distribution LLC';
+    const groups = buildFinalSalaryGroups();
+    const html = `
+      <h1>${f.esc(coFull)} — Final Salary &amp; Wages Sheet</h1>
+      <div class="meta"><strong>Cycle:</strong> ${f.esc(f.dateWithDay(cyc.startDate))} to ${f.esc(f.dateWithDay(cyc.endDate))} · <strong>Pay Date:</strong> ${cyc.payDate ? f.esc(f.dateWithDay(cyc.payDate)) : 'TBD'} · <strong>Status:</strong> ${f.esc(cyc.status)}</div>
+      ${groups.map(g => `
+        <h2 style="margin-top:14px;">${f.esc(g.title)}</h2>
+        <table>
+          <thead><tr><th>Employee</th><th>Type</th><th class="num">Hours / Days</th><th class="num">Rate</th><th class="num">Gross</th><th class="num">Adj.</th><th class="num">Loan Ded.</th><th class="num">Payable</th><th class="num">Payroll</th><th class="num">Check</th><th class="num">Cash</th></tr></thead>
+          <tbody>${g.rows.map(l => `<tr><td><strong>${f.esc(l.emp.fullName)}</strong> (${f.esc(l.emp.shiftType)})</td><td>${f.esc(l.emp.designation)}</td><td class="num">${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d</td><td class="num">${f.money(l.emp.rate)}</td><td class="num">${f.money(l.gross)}</td><td class="num">${f.money(l.manualAdj)}</td><td class="num">${f.money(l.loanDeduct)}</td><td class="num"><strong>${f.money(l.payable)}</strong></td><td class="num">${f.money(l.payroll)}</td><td class="num">${f.money(l.check)}</td><td class="num"><strong>${f.money(l.cash)}</strong></td></tr>`).join('')}</tbody>
+          <tfoot><tr><th colspan="4">Subtotal</th><th class="num">${f.money(g.sub.gross)}</th><th class="num">${f.money(g.sub.adj)}</th><th class="num">${f.money(g.sub.loan)}</th><th class="num">${f.money(g.sub.payable)}</th><th class="num">${f.money(g.sub.payroll)}</th><th class="num">${f.money(g.sub.check)}</th><th class="num">${f.money(g.sub.cash)}</th></tr></tfoot>
+        </table>`).join('')}
+      <div class="calc-box" style="margin-top:16px;">
+        <div class="calc-row"><span><strong>Grand Total Gross</strong></span><strong>${f.money(totals.gross)}</strong></div>
+        <div class="calc-row"><span><strong>Grand Total Net Payable</strong></span><strong>${f.money(totals.payable)}</strong></div>
+        <div class="calc-row calc-total"><span>Payroll / Check / Cash</span><strong>${f.money(totals.payroll)} / ${f.money(totals.check)} / ${f.money(totals.cash)}</strong></div>
+      </div>
+      <div style="margin-top:26px;padding-top:10px;border-top:1px solid #d1d5db;">
+        <div style="font-weight:700;color:#16a34a;margin-bottom:14px;">PaperlessGo</div>
+        <div style="display:flex;justify-content:space-between;gap:24px;font-size:12px;">
+          <div style="flex:1;border-top:1px solid #9ca3af;padding-top:4px;">Prepared by</div>
+          <div style="flex:1;border-top:1px solid #9ca3af;padding-top:4px;">Checked by</div>
+          <div style="flex:1;border-top:1px solid #9ca3af;padding-top:4px;">Approved by</div>
+        </div>
+      </div>`;
+    window.PdfExport.openPrintDocument(`${cyc.cycleId} Final Salary Sheet`, html, true);
+  });
 
   document.getElementById('exportSalaryCsvBtn')?.addEventListener('click', () => {
     window.PdfExport.downloadCSV(

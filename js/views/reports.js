@@ -140,7 +140,7 @@ window.Views.reports = function (container) {
     return shiftMatches(t.shiftType);
   });
 
-  const dateTag = dateFrom === dateTo ? formatMMDDYYYY(dateFrom) : `${formatMMDDYYYY(dateFrom)} to ${formatMMDDYYYY(dateTo)}`;
+  const dateTag = dateFrom === dateTo ? f.dateWithDay(dateFrom) : `${f.dateWithDay(dateFrom)} to ${f.dateWithDay(dateTo)}`;
 
   const renderCalcBox = (summary, emp) => `
     <div class="calc-summary-box calc-box">
@@ -175,7 +175,7 @@ window.Views.reports = function (container) {
 
     const cellVal = (r, c, key) => {
       switch (key) {
-        case 'date': return f.esc(r.date);
+        case 'date': return f.esc(f.dateWithDay(r.date));
         case 'shift': return f.esc(r.shiftType);
         case 'clockIn': return f.esc(r.clockIn || '-');
         case 'clockOut': return f.esc(r.clockOut || '-');
@@ -240,17 +240,18 @@ window.Views.reports = function (container) {
       const execRows = tcsInRange.map(r => {
         const emp = empsAll.find(e => e.empId === String(r.empId));
         return { r, emp, c: window.RulesEngine.computeRow(r, emp, st.rules) };
-      }).filter(x => isExecEmp(x.emp));
+      }).filter(x => isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const lateEarly = execRows.filter(x => x.c.status === 'Present' && (x.c.lateMin > 0 || x.c.earlyMin > 0));
-      const singlePunch = execRows.filter(x => x.c.status === 'Missed Punch' || (!!x.r.clockIn !== !!x.r.clockOut));
+      const isSinglePunch = (x) => ['In Punch Miss', 'Out Punch Miss', 'Missed Punch'].includes(x.c.status) || (!!x.r.clockIn !== !!x.r.clockOut);
+      const singlePunch = execRows.filter(isSinglePunch);
       const absent = execRows.filter(x => x.c.status === 'Absent');
 
       const mapVal = ({ r, c }, key) => ({
-        fullName: f.esc(r.fullName), date: f.esc(r.date), clockIn: f.esc(r.clockIn || '-'),
+        fullName: f.esc(r.fullName), date: f.esc(f.dateWithDay(r.date)), clockIn: f.esc(r.clockIn || '-'),
         clockOut: f.esc(r.clockOut || '-'), total: f.minToHHMM(c.totalMin),
         extra: c.extraMin ? f.minToHHMM(c.extraMin) : '-', late: c.lateMin ? f.minToHHMM(c.lateMin) : '-',
-        early: c.earlyMin ? f.minToHHMM(c.earlyMin) : '-', remarks: f.esc(r.remarks || '')
+        early: c.earlyMin ? f.minToHHMM(c.earlyMin) : '-', remarks: f.esc(r.remarks || (['In Punch Miss','Out Punch Miss'].includes(c.status) ? c.status : ''))
       }[key] ?? '');
 
       const title = `${coPrefix}, Executive (${dateTag})${shiftLabel} Daily Attendance Discrepancy report`;
@@ -273,7 +274,7 @@ window.Views.reports = function (container) {
         <h3 style="margin:18px 0 6px;">3. Absent Issue</h3>
         <table>
           <thead><tr><th>Full name</th><th>Date</th><th>Comments</th></tr></thead>
-          <tbody>${absent.length ? absent.map(({ r }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(r.date)}</td><td>${f.esc(r.remarks || '')}</td></tr>`).join('') : `<tr><td colspan="3" class="muted">No Absent Issue</td></tr>`}</tbody>
+          <tbody>${absent.length ? absent.map(({ r }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.remarks || '')}</td></tr>`).join('') : `<tr><td colspan="3" class="muted">No Absent Issue</td></tr>`}</tbody>
         </table>
         ${pgoFooter()}
       `;
@@ -286,15 +287,16 @@ window.Views.reports = function (container) {
       const workerRows = tcsInRange.map(r => {
         const emp = empsAll.find(e => e.empId === String(r.empId));
         return { r, emp, c: window.RulesEngine.computeRow(r, emp, st.rules) };
-      }).filter(x => !isExecEmp(x.emp));
+      }).filter(x => !isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const absent = workerRows.filter(x => x.c.status === 'Absent');
-      const singlePunch = workerRows.filter(x => x.c.status === 'Missed Punch' || (!!x.r.clockIn !== !!x.r.clockOut));
+      const isSinglePunchW = (x) => ['In Punch Miss', 'Out Punch Miss', 'Missed Punch'].includes(x.c.status) || (!!x.r.clockIn !== !!x.r.clockOut);
+      const singlePunch = workerRows.filter(isSinglePunchW);
       const dailyPresent = workerRows.filter(x => x.c.status === 'Present' && x.r.clockIn && x.r.clockOut);
 
       const mapVal = ({ r, c }, key) => ({
-        fullName: f.esc(r.fullName), date: f.esc(r.date), clockIn: f.esc(r.clockIn || '-'),
-        clockOut: f.esc(r.clockOut || '-'), total: f.minToHHMM(c.totalMin), remarks: f.esc(r.remarks || '')
+        fullName: f.esc(r.fullName), date: f.esc(f.dateWithDay(r.date)), clockIn: f.esc(r.clockIn || '-'),
+        clockOut: f.esc(r.clockOut || '-'), total: f.minToHHMM(c.totalMin), remarks: f.esc(r.remarks || (['In Punch Miss','Out Punch Miss'].includes(c.status) ? c.status : ''))
       }[key] ?? '');
 
       const title = `${coPrefix}, Workers (${dateTag})${shiftLabel} Daily Attendance Discrepancy report`;
@@ -305,13 +307,13 @@ window.Views.reports = function (container) {
         <h3 style="margin:14px 0 6px;">1. Absent Issue</h3>
         <table>
           <thead><tr><th>Full name</th><th>Date</th><th>Comments</th></tr></thead>
-          <tbody>${absent.length ? absent.map(({ r }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(r.date)}</td><td>${f.esc(r.remarks || '')}</td></tr>`).join('') : `<tr><td colspan="3" class="muted">No Absent Issue</td></tr>`}</tbody>
+          <tbody>${absent.length ? absent.map(({ r }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.remarks || '')}</td></tr>`).join('') : `<tr><td colspan="3" class="muted">No Absent Issue</td></tr>`}</tbody>
         </table>
 
         <h3 style="margin:18px 0 6px;">2. Single Punch Issue</h3>
         <table>
           <thead><tr><th>Full name</th><th>Date</th><th>Clock In</th><th>Clock Out</th><th>Comment</th></tr></thead>
-          <tbody>${singlePunch.length ? singlePunch.map(({ r }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(r.date)}</td><td>${f.esc(r.clockIn || '-')}</td><td>${f.esc(r.clockOut || '-')}</td><td>${f.esc(r.remarks || '')}</td></tr>`).join('') : `<tr><td colspan="5" class="muted">No Single Punch Issue</td></tr>`}</tbody>
+          <tbody>${singlePunch.length ? singlePunch.map(({ r, c }) => `<tr><td>${f.esc(r.fullName)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.clockIn || '-')}</td><td>${f.esc(r.clockOut || '-')}</td><td>${f.esc(r.remarks ? `${c.status} — ${r.remarks}` : c.status)}</td></tr>`).join('') : `<tr><td colspan="5" class="muted">No Single Punch Issue</td></tr>`}</tbody>
         </table>
 
         <h3 style="margin:18px 0 6px;">3. Daily Attendance</h3>
@@ -344,7 +346,7 @@ window.Views.reports = function (container) {
                 if (!rec) return `<td class="num muted">OFF</td>`;
                 const c = window.RulesEngine.computeRow(rec, e, st.rules);
                 if (c.totalMin > 0) { sumMin += c.totalMin; workedDays += 1; return `<td class="num">${f.minToHHMM(c.totalMin)}</td>`; }
-                const tag = c.status === 'Absent' ? 'ABSENT' : c.status === 'Missed Punch' ? 'MP' : c.status;
+                const tag = c.status === 'Absent' ? 'ABSENT' : c.status === 'In Punch Miss' ? 'IN MP' : c.status === 'Out Punch Miss' ? 'OUT MP' : c.status === 'Missed Punch' ? 'MP' : c.status;
                 return `<td class="num muted">${f.esc(tag)}</td>`;
               }).join('');
               return `<tr><td><strong>${f.esc(e.fullName)}</strong></td><td>${isFixed ? 'Fixed' : 'Hourly'}</td>${cells}<td class="num"><strong>${isFixed ? `${f.minToHHMM(sumMin)}, ${workedDays} days` : f.minToHHMM(sumMin)}</strong></td></tr>`;
@@ -511,7 +513,7 @@ window.Views.reports = function (container) {
       const totalLwp = rows.reduce((s, r) => s + Number(r.lwpMin || 0), 0);
 
       const valFor = (r, c, key) => ({
-        date: r.date, shift: r.shiftType, clockIn: r.clockIn || '-', clockOut: r.clockOut || '-',
+        date: f.dateWithDay(r.date), shift: r.shiftType, clockIn: r.clockIn || '-', clockOut: r.clockOut || '-',
         status: c.status, total: f.minToHHMM(c.totalMin), extra: c.extraMin ? f.minToHHMM(c.extraMin) : '-',
         late: c.lateMin ? f.minToHHMM(c.lateMin) : '-', early: c.earlyMin ? f.minToHHMM(c.earlyMin) : '-',
         pto: r.ptoMin ? f.minToHHMM(r.ptoMin) : '-', sl: r.slMin ? f.minToHHMM(r.slMin) : '-',

@@ -20,6 +20,23 @@ window.Views.timesheet = function (container) {
     ? 'Approved & Locked (Approver/Admin only)'
     : 'Submitted to Checker (Maker is view-only)';
   const rows = cyc.timecards || [];
+  window._tsFilter = window._tsFilter || { q: '', shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
+  const tf = window._tsFilter;
+  const filteredEntries = rows.map((t, i) => {
+    const emp = st.employees.find(e => e.empId === String(t.empId));
+    const c = window.RulesEngine.computeRow(t, emp, st.rules);
+    return { t, i, emp, c };
+  }).filter(({ t, c }) => {
+    if (tf.q) {
+      const q = tf.q.toLowerCase();
+      if (!String(t.fullName || '').toLowerCase().includes(q) && !String(t.empId || '').toLowerCase().includes(q)) return false;
+    }
+    if (tf.shift !== 'ALL' && String(t.shiftType || 'Day') !== tf.shift) return false;
+    if (tf.status !== 'ALL' && c.status !== tf.status) return false;
+    if (tf.date && t.date !== tf.date) return false;
+    if (tf.issuesOnly && !(c.lateMin > 0 || c.earlyMin > 0 || ['Absent', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch'].includes(c.status))) return false;
+    return true;
+  });
   const preview = st.pendingImportPreview && st.pendingImportPreview.cycleId === cyc.cycleId ? st.pendingImportPreview : null;
 
   const computeImportSummary = (list) => {
@@ -76,7 +93,7 @@ window.Views.timesheet = function (container) {
                 return `
                   <tr>
                     <td><strong>${f.esc(t.fullName)}</strong><div class="tiny muted">${f.esc(t.empId)}</div></td>
-                    <td><input type="date" class="input input-sm" data-pv="${i}" data-f="date" value="${f.esc(t.date)}" /></td>
+                    <td><input type="date" class="input input-sm" data-pv="${i}" data-f="date" value="${f.esc(t.date)}" /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
                       <select class="input input-sm" data-pv="${i}" data-f="shiftType">
                         <option value="Day" ${t.shiftType === 'Day' ? 'selected' : ''}>Day</option>
@@ -104,7 +121,7 @@ window.Views.timesheet = function (container) {
       <div class="row between wrap gap-sm">
         <div>
           <h3 class="card-title" style="margin:0;">Timesheet Editor — ${f.esc(cyc.cycleId)}</h3>
-          <div class="tiny muted">${f.esc(cyc.startDate)} to ${f.esc(cyc.endDate)} · ${window.Views._statusPill(cyc.status)}</div>
+          <div class="tiny muted">${f.esc(f.dateWithDay(cyc.startDate))} to ${f.esc(f.dateWithDay(cyc.endDate))} · ${window.Views._statusPill(cyc.status)}</div>
         </div>
         <div class="row gap-xs wrap">
           ${!locked ? `
@@ -123,7 +140,26 @@ window.Views.timesheet = function (container) {
     ${previewHtml}
 
     <div class="card">
-      <h4 class="card-title" style="margin-top:0;">Approved / Actual Cycle Timesheet (${rows.length} rows)</h4>
+      <div class="row between wrap gap-sm mb-sm">
+        <h4 class="card-title" style="margin:0;">Approved / Actual Cycle Timesheet (${filteredEntries.length} of ${rows.length} rows)</h4>
+        <div class="row gap-xs wrap">
+          <input id="tsFilterQ" type="text" class="input input-sm" style="width:150px;" placeholder="Search name / ID" value="${f.esc(tf.q)}" />
+          <select id="tsFilterShift" class="input input-sm">
+            <option value="ALL" ${tf.shift === 'ALL' ? 'selected' : ''}>All Shifts</option>
+            <option value="Day" ${tf.shift === 'Day' ? 'selected' : ''}>Day</option>
+            <option value="Night" ${tf.shift === 'Night' ? 'selected' : ''}>Night</option>
+          </select>
+          <select id="tsFilterStatus" class="input input-sm">
+            <option value="ALL" ${tf.status === 'ALL' ? 'selected' : ''}>All Status</option>
+            ${['Present', 'Absent', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch', 'PTO', 'SL', 'LWP', 'OFF'].map(s => `<option value="${s}" ${tf.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+          <input id="tsFilterDate" type="date" class="input input-sm" value="${f.esc(tf.date)}" />
+          <label class="row gap-xs tiny" style="background:var(--sky-soft);padding:4px 8px;border-radius:6px;border:1px solid var(--sky-border);cursor:pointer;">
+            <input type="checkbox" id="tsFilterIssues" ${tf.issuesOnly ? 'checked' : ''} /> Issues Only
+          </label>
+          <button id="tsFilterClear" class="btn btn-soft btn-sm">Clear</button>
+        </div>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -133,14 +169,12 @@ window.Views.timesheet = function (container) {
             </tr>
           </thead>
           <tbody>
-            ${rows.length === 0 ? `<tr><td colspan="12" class="muted">No approved timecard rows yet. Import a daily CSV to preview and submit for approval, or add rows manually.</td></tr>` :
-              rows.map((t, i) => {
-                const emp = st.employees.find(e => e.empId === String(t.empId));
-                const c = window.RulesEngine.computeRow(t, emp, st.rules);
+            ${filteredEntries.length === 0 ? `<tr><td colspan="12" class="muted">${rows.length ? 'No rows match the current filter.' : 'No approved timecard rows yet. Import a daily CSV to preview and submit for approval, or add rows manually.'}</td></tr>` :
+              filteredEntries.map(({ t, i, c }) => {
                 return `
                   <tr>
                     <td><strong>${f.esc(t.fullName)}</strong><div class="tiny muted">${f.esc(t.empId)}</div></td>
-                    <td><input type="date" class="input input-sm" data-tc="${i}" data-f="date" value="${f.esc(t.date)}" ${locked ? 'disabled' : ''} /></td>
+                    <td><input type="date" class="input input-sm" data-tc="${i}" data-f="date" value="${f.esc(t.date)}" ${locked ? 'disabled' : ''} /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
                       <select class="input input-sm" data-tc="${i}" data-f="shiftType" ${locked ? 'disabled' : ''}>
                         <option value="Day" ${t.shiftType === 'Day' ? 'selected' : ''}>Day</option>
@@ -151,7 +185,7 @@ window.Views.timesheet = function (container) {
                     <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockOut" value="${f.esc(t.clockOut || '')}" ${locked ? 'disabled' : ''} /></td>
                     <td>
                       <select class="input input-sm" data-tc="${i}" data-f="status" ${locked ? 'disabled' : ''}>
-                        ${['Present', 'Absent', 'OFF', 'Missed Punch', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+                        ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
                       </select>
                     </td>
                     <td class="num"><strong>${f.minToHHMM(c.totalMin)}</strong></td>
@@ -253,6 +287,16 @@ window.Views.timesheet = function (container) {
       clockOut: emp.shiftType === 'Night' ? '07:00' : '18:00',
       status: 'Present', ptoMin: 0, slMin: 0, lwpMin: 0, remarks: 'Manual entry'
     });
+    window.Views.timesheet(container);
+  });
+
+  document.getElementById('tsFilterQ')?.addEventListener('change', e => { tf.q = e.target.value.trim(); window.Views.timesheet(container); });
+  document.getElementById('tsFilterShift')?.addEventListener('change', e => { tf.shift = e.target.value; window.Views.timesheet(container); });
+  document.getElementById('tsFilterStatus')?.addEventListener('change', e => { tf.status = e.target.value; window.Views.timesheet(container); });
+  document.getElementById('tsFilterDate')?.addEventListener('change', e => { tf.date = e.target.value; window.Views.timesheet(container); });
+  document.getElementById('tsFilterIssues')?.addEventListener('change', e => { tf.issuesOnly = e.target.checked; window.Views.timesheet(container); });
+  document.getElementById('tsFilterClear')?.addEventListener('click', () => {
+    window._tsFilter = { q: '', shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
     window.Views.timesheet(container);
   });
 

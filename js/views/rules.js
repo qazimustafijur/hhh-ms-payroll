@@ -91,6 +91,8 @@ window.Views.rules = function (container) {
       <div class="form-grid">
         <div class="field"><label>Per-Cycle Exempt Waiver (minutes)</label><input id="rlExempt" type="number" class="input" value="${r.exempt_minutes_per_cycle ?? 30}" ${!isAdmin ? 'disabled' : ''} /></div>
         <div class="field"><label>Max Waiver Instances / Cycle</label><input id="rlInstances" type="number" class="input" value="${r.waiver_max_instances ?? 2}" ${!isAdmin ? 'disabled' : ''} /></div>
+        <div class="field"><label>Exec Daily Late In Grace (minutes)</label><input id="rlLateGrace" type="number" class="input" value="${r.exec_late_grace_minutes ?? 15}" ${!isAdmin ? 'disabled' : ''} /></div>
+        <div class="field"><label>Exec Daily Early Out Grace (minutes)</label><input id="rlEarlyGrace" type="number" class="input" value="${r.exec_early_grace_minutes ?? 15}" ${!isAdmin ? 'disabled' : ''} /></div>
         <div class="field"><label>Extra Work Min Threshold (minutes)</label><input id="rlExtra" type="number" class="input" value="${r.extra_work_min_minutes ?? 30}" ${!isAdmin ? 'disabled' : ''} /></div>
         <div class="field"><label>Working Days / Biweekly Cycle</label><input id="rlDays" type="number" class="input" value="${r.working_days_per_cycle ?? 12}" ${!isAdmin ? 'disabled' : ''} /></div>
         <div class="field"><label>Payroll Max Hours / Cycle</label><input id="rlCap" type="number" class="input" value="${r.payroll_max_hours_per_cycle ?? 80}" ${!isAdmin ? 'disabled' : ''} /></div>
@@ -164,6 +166,8 @@ window.Views.rules = function (container) {
         rules: {
           exempt_minutes_per_cycle: Number(document.getElementById('rlExempt').value),
           waiver_max_instances: Number(document.getElementById('rlInstances').value),
+          exec_late_grace_minutes: Number(document.getElementById('rlLateGrace').value),
+          exec_early_grace_minutes: Number(document.getElementById('rlEarlyGrace').value),
           extra_work_min_minutes: Number(document.getElementById('rlExtra').value),
           working_days_per_cycle: Number(document.getElementById('rlDays').value),
           payroll_max_hours_per_cycle: Number(document.getElementById('rlCap').value),

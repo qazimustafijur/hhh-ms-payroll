@@ -79,7 +79,7 @@ window.Views.leaveReports = function (container) {
 
   const summaryHtml = `
     <h1>Leave Record Summary (${f.esc(st.year)}) — ${scope === 'ALL' ? 'HHH & MS' : f.esc(scope)}</h1>
-    <div class="meta">Period: ${f.esc(flt.from)} to ${f.esc(flt.to)} · Types: ${[...flt.types].join(', ') || 'None'} · Status: ${[...flt.statuses].join(', ') || 'None'}</div>
+    <div class="meta">Period: ${f.esc(f.dateWithDay(flt.from))} to ${f.esc(f.dateWithDay(flt.to))} · Types: ${[...flt.types].join(', ') || 'None'} · Status: ${[...flt.statuses].join(', ') || 'None'}</div>
     <table>
       <thead>
         <tr>
@@ -125,7 +125,7 @@ window.Views.leaveReports = function (container) {
       <table>
         <thead><tr><th>Pay Period</th><th>Date</th><th>Type</th><th class="num">Hours</th><th>Approval Status</th><th>Remarks</th></tr></thead>
         <tbody>
-          ${s.rows.length ? s.rows.map(r => `<tr><td>${f.esc(r.PayPeriod || r.CycleID || '')}</td><td>${f.esc(r.Date)}</td><td>${f.esc(r.LeaveType)}</td><td class="num">${fmtHrs(r.Hours)}</td><td>${f.esc(r.ApprovalStatus || '')}</td><td>${f.esc(r.Remarks || '')}</td></tr>`).join('') : `<tr><td colspan="6" class="muted">No leave transactions match the current filter.</td></tr>`}
+          ${s.rows.length ? s.rows.map(r => `<tr><td>${f.esc(r.PayPeriod || r.CycleID || '')}</td><td>${f.esc(f.dateWithDay(r.Date))}</td><td>${f.esc(r.LeaveType)}</td><td class="num">${fmtHrs(r.Hours)}</td><td>${f.esc(r.ApprovalStatus || '')}</td><td>${f.esc(r.Remarks || '')}</td></tr>`).join('') : `<tr><td colspan="6" class="muted">No leave transactions match the current filter.</td></tr>`}
         </tbody>
       </table>
     </div>
@@ -221,7 +221,7 @@ window.Views.leaveReports = function (container) {
     window.PdfExport.downloadEmployeePDF({
       filename: `Leave_Summary_${st.year}_${scope}.pdf`,
       title: `Leave Record Summary (${st.year})`,
-      subtitle: `Period: ${flt.from} to ${flt.to} | Types: ${[...flt.types].join(', ')} | Status: ${[...flt.statuses].join(', ')}`,
+      subtitle: `Period: ${f.dateWithDay(flt.from)} to ${f.dateWithDay(flt.to)} | Types: ${[...flt.types].join(', ')} | Status: ${[...flt.statuses].join(', ')}`,
       tables: [{ head, body }],
       landscape: true
     });
@@ -238,12 +238,12 @@ window.Views.leaveReports = function (container) {
       if (flt.types.has('SL')) { balHead.push('SL'); rowEnt.push(fmtHrs(s.slEnt)); rowCons.push(fmtHrs(s.slCons)); rowBal.push(fmtHrs(s.slBal)); }
       if (flt.types.has('LWP')) { balHead.push('LWP'); rowEnt.push('0.00h'); rowCons.push(fmtHrs(s.lwpCons)); rowBal.push('No Limit'); }
 
-      const txBody = s.rows.map(r => [r.PayPeriod || r.CycleID || '', r.Date, r.LeaveType, fmtHrs(r.Hours), r.ApprovalStatus || '', r.Remarks || '']);
+      const txBody = s.rows.map(r => [r.PayPeriod || r.CycleID || '', f.dateWithDay(r.Date), r.LeaveType, fmtHrs(r.Hours), r.ApprovalStatus || '', r.Remarks || '']);
       setTimeout(() => {
         window.PdfExport.downloadEmployeePDF({
           filename: `${window.PdfExport.safeName(s.emp.fullName)}_Leave_Report_${st.year}.pdf`,
           title: `Individual Leave Record (${st.year}) — ${s.emp.fullName}`,
-          subtitle: `Company: ${s.emp.company} | Category: ${s.cat} | Period: ${flt.from} to ${flt.to}`,
+          subtitle: `Company: ${s.emp.company} | Category: ${s.cat} | Period: ${f.dateWithDay(flt.from)} to ${f.dateWithDay(flt.to)}`,
           tables: [
             { heading: 'Leave Balance Summary', head: balHead, body: [rowEnt, rowCons, rowBal] },
             { heading: 'Leave Transactions', head: ['Pay Period', 'Date', 'Type', 'Hours', 'Approval Status', 'Remarks'], body: txBody.length ? txBody : [['-', '-', '-', '-', '-', 'No matching leave records']] }
