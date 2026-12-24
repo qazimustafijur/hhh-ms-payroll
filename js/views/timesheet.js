@@ -20,8 +20,16 @@ window.Views.timesheet = function (container) {
     ? 'Approved & Locked (Approver/Admin only)'
     : 'Submitted to Checker (Maker is view-only)';
   const rows = cyc.timecards || [];
-  window._tsFilter = window._tsFilter || { q: '', shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
+  window._tsFilter = window._tsFilter || { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
   const tf = window._tsFilter;
+  if (!(tf.empIds instanceof Set)) tf.empIds = new Set();
+  const cycleEmpOptions = (() => {
+    const map = new Map();
+    rows.forEach(t => { if (t.empId) map.set(String(t.empId), String(t.fullName || t.empId)); });
+    st.employees.filter(e => e.company === cyc.company).forEach(e => { if (!map.has(String(e.empId))) map.set(String(e.empId), e.fullName); });
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  })();
+  const empFilterLabel = tf.empIds.size === 0 ? 'All Employees' : `${tf.empIds.size} Selected`;
   const filteredEntries = rows.map((t, i) => {
     const emp = st.employees.find(e => e.empId === String(t.empId));
     const c = window.RulesEngine.computeRow(t, emp, st.rules);
@@ -31,6 +39,7 @@ window.Views.timesheet = function (container) {
       const q = tf.q.toLowerCase();
       if (!String(t.fullName || '').toLowerCase().includes(q) && !String(t.empId || '').toLowerCase().includes(q)) return false;
     }
+    if (tf.empIds.size > 0 && !tf.empIds.has(String(t.empId))) return false;
     if (tf.shift !== 'ALL' && String(t.shiftType || 'Day') !== tf.shift) return false;
     if (tf.status !== 'ALL' && c.status !== tf.status) return false;
     if (tf.date && t.date !== tf.date) return false;
@@ -143,7 +152,24 @@ window.Views.timesheet = function (container) {
       <div class="row between wrap gap-sm mb-sm">
         <h4 class="card-title" style="margin:0;">Approved / Actual Cycle Timesheet (${filteredEntries.length} of ${rows.length} rows)</h4>
         <div class="row gap-xs wrap">
-          <input id="tsFilterQ" type="text" class="input input-sm" style="width:150px;" placeholder="Search name / ID" value="${f.esc(tf.q)}" />
+          <details id="tsEmpDropdown" style="position:relative;">
+            <summary class="input input-sm" style="cursor:pointer;list-style:none;user-select:none;min-width:140px;display:inline-flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span>${f.esc(empFilterLabel)}</span><span>&#9662;</span>
+            </summary>
+            <div style="position:absolute;top:100%;left:0;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,0.12);padding:8px;min-width:230px;max-height:260px;overflow:auto;">
+              <div class="row between gap-xs mb-sm" style="border-bottom:1px solid #e2e8f0;padding-bottom:6px;">
+                <button type="button" id="tsEmpAll" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">All</button>
+                <button type="button" id="tsEmpNone" class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;">Clear</button>
+                <button type="button" id="tsEmpApply" class="btn btn-primary btn-sm" style="padding:2px 8px;font-size:11px;">Apply</button>
+              </div>
+              ${cycleEmpOptions.map(([id, name]) => `
+                <label class="row gap-xs tiny" style="padding:3px 2px;cursor:pointer;display:flex;align-items:center;">
+                  <input type="checkbox" data-ts-emp="${f.esc(id)}" ${tf.empIds.has(id) ? 'checked' : ''} />
+                  <span>${f.esc(name)} <span class="muted">(${f.esc(id)})</span></span>
+                </label>`).join('')}
+            </div>
+          </details>
+          <input id="tsFilterQ" type="text" class="input input-sm" style="width:140px;" placeholder="Search name / ID" value="${f.esc(tf.q)}" />
           <select id="tsFilterShift" class="input input-sm">
             <option value="ALL" ${tf.shift === 'ALL' ? 'selected' : ''}>All Shifts</option>
             <option value="Day" ${tf.shift === 'Day' ? 'selected' : ''}>Day</option>
@@ -290,13 +316,31 @@ window.Views.timesheet = function (container) {
     window.Views.timesheet(container);
   });
 
+  document.querySelectorAll('[data-ts-emp]').forEach(el => {
+    el.addEventListener('change', () => {
+      if (el.checked) tf.empIds.add(el.dataset.tsEmp);
+      else tf.empIds.delete(el.dataset.tsEmp);
+    });
+  });
+  document.getElementById('tsEmpAll')?.addEventListener('click', () => {
+    tf.empIds = new Set(cycleEmpOptions.map(([id]) => id));
+    window.Views.timesheet(container);
+  });
+  document.getElementById('tsEmpNone')?.addEventListener('click', () => {
+    tf.empIds = new Set();
+    window.Views.timesheet(container);
+  });
+  document.getElementById('tsEmpApply')?.addEventListener('click', () => {
+    document.getElementById('tsEmpDropdown')?.removeAttribute('open');
+    window.Views.timesheet(container);
+  });
   document.getElementById('tsFilterQ')?.addEventListener('change', e => { tf.q = e.target.value.trim(); window.Views.timesheet(container); });
   document.getElementById('tsFilterShift')?.addEventListener('change', e => { tf.shift = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterStatus')?.addEventListener('change', e => { tf.status = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterDate')?.addEventListener('change', e => { tf.date = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterIssues')?.addEventListener('change', e => { tf.issuesOnly = e.target.checked; window.Views.timesheet(container); });
   document.getElementById('tsFilterClear')?.addEventListener('click', () => {
-    window._tsFilter = { q: '', shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
+    window._tsFilter = { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
     window.Views.timesheet(container);
   });
 
