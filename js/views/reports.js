@@ -151,8 +151,8 @@ window.Views.reports = function (container) {
       <div class="calc-row"><span>Total Late In</span><strong>-${f.minToHHMM(summary.totalLateMin)}</strong></div>
       <div class="calc-row"><span>Total Early Out</span><strong>-${f.minToHHMM(summary.totalEarlyMin)}</strong></div>
       <div class="calc-row"><span>Per-Cycle Exempt Waiver (cushion)</span><strong>+${f.minToHHMM(summary.appliedExemptMin)}</strong></div>
-      <div class="calc-row total"><span>Adjusted Hours</span><strong>${f.minToHHMM(summary.adjustedMin, true)}</strong></div>
-      <div class="calc-row"><span>Calculated Deduction</span><strong>${summary.deductionAmount > 0 ? f.money(-summary.deductionAmount) : '$0.00'}</strong></div>
+      <div class="calc-row total"><span>Adjusted Hours</span><strong>${f.minToHHMM(Number(summary.adjustedMin || 0) - Number(summary.totalMealDeductMin || 0), true)}</strong></div>
+      <div class="calc-row"><span>Calculated Deduction</span><strong>${(Number(summary.deductionAmount || 0) + Number(summary.mealDeductionAmount || 0)) > 0 ? f.money(-(Number(summary.deductionAmount || 0) + Number(summary.mealDeductionAmount || 0))) : '$0.00'}</strong></div>
     </div>
   `;
 
@@ -208,7 +208,8 @@ window.Views.reports = function (container) {
 
     return `
       <div style="${isLast ? '' : 'page-break-after:always;margin-bottom:28px;padding-bottom:20px;border-bottom:2px dashed #d1d5db;'}">
-        <h1>${f.esc(coFull)} — Timecard Report${f.esc(shiftLabel)}</h1>
+        <h1 style="margin-bottom:2px;">${f.esc(coFull)} — ${f.esc(emp.fullName)}</h1>
+        <div style="font-size:15px;font-weight:700;color:#1e7bb8;margin-bottom:6px;">Timecard Report${f.esc(shiftLabel)}</div>
         <div class="meta"><strong>Employee:</strong> <span class="emp-name">${f.esc(emp.fullName)}</span> (${f.esc(emp.empId)}) · <strong>Type:</strong> ${f.esc(emp.designation)} · <strong>Shift:</strong> ${f.esc(emp.shiftType)} · <strong>Period:</strong> ${f.esc(dateTag)} · <strong>Docs:</strong> ${window.DocsHelper.linksHtml({ empId: emp.empId, cycleId: cyc.cycleId })}</div>
         <table>
           <thead><tr>${cols.map(col => `<th class="${col.cls}">${f.esc(col.label)}</th>`).join('')}</tr></thead>
@@ -562,15 +563,15 @@ window.Views.reports = function (container) {
         { label: 'Total Late In', value: '-' + f.minToHHMM(summary.totalLateMin) },
         { label: 'Total Early Out', value: '-' + f.minToHHMM(summary.totalEarlyMin) },
         { label: 'Per-Cycle Exempt Waiver', value: '+' + f.minToHHMM(summary.appliedExemptMin) },
-        { label: 'Adjusted Hours', value: f.minToHHMM(summary.adjustedMin, true) },
-        { label: 'Calculated Deduction', value: summary.deductionAmount > 0 ? f.money(-summary.deductionAmount) : '$0.00' }
+        { label: 'Adjusted Hours', value: f.minToHHMM(Number(summary.adjustedMin || 0) - Number(summary.totalMealDeductMin || 0), true) },
+        { label: 'Calculated Deduction', value: (Number(summary.deductionAmount || 0) + Number(summary.mealDeductionAmount || 0)) > 0 ? f.money(-(Number(summary.deductionAmount || 0) + Number(summary.mealDeductionAmount || 0))) : '$0.00' }
       ] : null;
 
       setTimeout(() => {
         const ok = window.PdfExport.downloadEmployeePDF({
           filename: `${window.PdfExport.safeName(emp.fullName)}_${cyc.cycleId}_Timecard.pdf`,
-          title: `${coFull} — Individual Timecard Report${shiftLabel}`,
-          subtitle: `Employee: ${emp.fullName} (${emp.empId}) | Type: ${emp.designation} | Shift: ${emp.shiftType} | Period: ${dateTag}`,
+          title: `${coFull} — ${emp.fullName}`,
+          subtitle: `Timecard Report${shiftLabel}  |  ID: ${emp.empId} | Type: ${emp.designation} | Shift: ${emp.shiftType} | Period: ${dateTag}`,
           tables: [{ head: cols.map(col => col.label), body, foot }],
           summaryLines,
           landscape: cols.length > 9
