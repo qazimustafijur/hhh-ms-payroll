@@ -124,11 +124,25 @@ window.App = {
       }), { gross: 0, adj: 0, payable: 0, payroll: 0, check: 0, cash: 0 });
       cyc.totals = totals;
       const res = await window.API.call('saveCycle', Object.assign({}, cyc, { totals }));
-      await this.refreshBootstrap();
-      if (!silent) {
-        if (res && res.status === 'PENDING_APPROVAL') {
+      if (res && res.status === 'PENDING_APPROVAL') {
+        await this.refreshBootstrap();
+        if (!silent) {
           window.Fmt.toast(`Edit submitted for Approver approval (${res.requestId}). Not live until approved.`);
-        } else {
+        }
+      } else {
+        // Fast in-memory sync: avoid full 8-tab refreshBootstrap() re-read on direct save
+        const idxRow = (st.cycles || []).find(c => c.CycleID === cyc.cycleId);
+        if (idxRow) {
+          idxRow.TotalGross = totals.gross;
+          idxRow.TotalAdj = totals.adj;
+          idxRow.TotalPayable = totals.payable;
+          idxRow.TotalPayroll = totals.payroll;
+          idxRow.TotalCheck = totals.check;
+          idxRow.TotalCash = totals.cash;
+        }
+        cyc.updatedAt = new Date().toISOString();
+        if (!silent) {
+          this.render();
           window.Fmt.toast('Cycle saved to sheet tab.');
         }
       }

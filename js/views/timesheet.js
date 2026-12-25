@@ -767,8 +767,11 @@ window.Views.timesheet = function (container) {
     try {
       await window.App.saveActiveCycle(true);
       await window.API.call('transitionCycleStatus', { cycleId: cyc.cycleId, status: 'SUBMITTED', note: 'Submitted by Maker to Checker' });
-      await window.App.refreshBootstrap();
-      await window.App.openCycle(cyc.cycleId, 'timesheet');
+      // Fast in-memory state update (skips redundant full refreshBootstrap + openCycle round-trips)
+      cyc.status = 'SUBMITTED';
+      const idxRow = (st.cycles || []).find(c => c.CycleID === cyc.cycleId);
+      if (idxRow) idxRow.Status = 'SUBMITTED';
+      window.App.render();
       f.toast('Submitted to Checker. Maker is now view-only.');
     } catch (e) { f.toast(e.message, true); }
   });

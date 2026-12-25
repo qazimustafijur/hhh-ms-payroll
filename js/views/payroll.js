@@ -240,8 +240,11 @@ window.Views.payroll = function (container) {
     try {
       if (canEditTotals) await window.App.saveActiveCycle(true);
       await window.API.call('transitionCycleStatus', { cycleId: cyc.cycleId, status, note });
-      await window.App.refreshBootstrap();
-      await window.App.openCycle(cyc.cycleId, 'payroll');
+      // Fast in-memory state update (skips redundant full refreshBootstrap + openCycle round-trips)
+      cyc.status = status;
+      const idxRow = (st.cycles || []).find(c => c.CycleID === cyc.cycleId);
+      if (idxRow) idxRow.Status = status;
+      window.App.render();
       f.toast('Cycle status updated: ' + status);
     } catch (e) { f.toast(e.message, true); }
   };

@@ -7,6 +7,8 @@ window.DEMO_DATA = {
   rules: {
     exempt_minutes_per_cycle: 30,
     waiver_max_instances: 2,
+    exec_late_grace_minutes: 15,
+    exec_early_grace_minutes: 15,
     extra_work_min_minutes: 30,
     saturday_relaxed_out: true,
     night_shift_cross_midnight: true,
@@ -14,7 +16,9 @@ window.DEMO_DATA = {
     ot_multiplier: 1.5,
     payroll_max_hours_per_cycle: 80,
     working_days_per_cycle: 12,
-    show_exec_calc_default: true
+    show_exec_calc_default: true,
+    max_leave_offset_minutes: 60,
+    max_leave_daily_minutes: 0
   },
   employees: [
     {
@@ -110,6 +114,13 @@ window.DEMO_DATA = {
     { LeaveID: 'LV-02', CycleID: 'HHH_20261207_20261220', PayPeriod: '12-07-2026 to 12-20-2026', Date: '2026-12-12', EmpID: '1001', EmployeeName: 'Sample Executive A', Company: 'HHH', Category: 'Exempt', LeaveType: 'SL', Hours: 4, ApprovalStatus: 'Application', Remarks: 'Medical appointment' },
     { LeaveID: 'LV-03', CycleID: 'HHH_20261207_20261220', PayPeriod: '12-07-2026 to 12-20-2026', Date: '2026-12-14', EmpID: '1004', EmployeeName: 'Sample Executive B', Company: 'HHH', Category: 'Exempt', LeaveType: 'LWP', Hours: 8, ApprovalStatus: 'No Application', Remarks: 'Unplanned absence' },
     { LeaveID: 'LV-04', CycleID: 'MS_20261207_20261220', PayPeriod: '12-07-2026 to 12-20-2026', Date: '2026-12-10', EmpID: '2003', EmployeeName: 'Sample Night Worker MS', Company: 'MS', Category: 'Non-exempt', LeaveType: 'LWP', Hours: 8, ApprovalStatus: 'No Application', Remarks: 'Night shift absence' }
+  ],
+  users: [
+    { email: 'admin@example.com', name: 'Demo Admin', role: 'ADMIN', companyScope: 'BOTH', active: true, updatedAt: '2026-12-22T10:00:00' },
+    { email: 'approver.hhh@example.com', name: 'HHH Approver', role: 'APPROVER', companyScope: 'HHH', active: true, updatedAt: '2026-12-22T10:00:00' },
+    { email: 'checker.hhh@example.com', name: 'HHH Checker', role: 'CHECKER', companyScope: 'HHH', active: true, updatedAt: '2026-12-22T10:00:00' },
+    { email: 'maker.hhh@example.com', name: 'HHH Maker', role: 'MAKER', companyScope: 'HHH', active: true, updatedAt: '2026-12-22T10:00:00' },
+    { email: 'maker.ms@example.com', name: 'MS Maker', role: 'MAKER', companyScope: 'MS', active: true, updatedAt: '2026-12-22T10:00:00' }
   ],
   auditLog: [
     { Timestamp: '2026-12-22T10:00:00', UserEmail: 'maker@example.com', Role: 'MAKER', EntityType: 'CYCLE', EntityID: 'HHH_20261207_20261220', Action: 'CREATE', OldValue: '', NewValue: 'DRAFT', Reason: 'Demo initialized' }

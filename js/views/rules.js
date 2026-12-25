@@ -146,7 +146,11 @@ window.Views.rules = function (container) {
     if (!email || !email.includes('@')) return f.toast('Enter a valid Google email.', true);
     try {
       await window.API.call('saveUser', { email, name, role, companyScope, active: true });
-      await window.App.refreshBootstrap();
+      const ei = users.findIndex(u => u.email === email);
+      const uObj = { email, name: name || email, role, companyScope, active: true };
+      if (ei >= 0) users[ei] = uObj; else users.push(uObj);
+      st.users = users;
+      window.Views.rules(container);
       f.toast(`Saved ${email} as ${role} (${companyScope}).`);
     } catch (e) { f.toast(e.message, true); }
   });
@@ -160,7 +164,8 @@ window.Views.rules = function (container) {
     const active = document.querySelector(`[data-u-active="${CSS.escape(email)}"]`)?.checked ?? existing.active;
     try {
       await window.API.call('saveUser', { email, name: existing.name, role, companyScope, active });
-      await window.App.refreshBootstrap();
+      existing.role = role; existing.companyScope = companyScope; existing.active = active;
+      window.Views.rules(container);
       f.toast(`Updated ${email}.`);
     } catch (e) { f.toast(e.message, true); }
   };
@@ -175,7 +180,8 @@ window.Views.rules = function (container) {
       if (!confirm(`Remove ${email} from Users_Roles?`)) return;
       try {
         await window.API.call('deleteUser', { email });
-        await window.App.refreshBootstrap();
+        st.users = users.filter(u => u.email !== email);
+        window.Views.rules(container);
         f.toast(`Removed ${email}.`);
       } catch (e) { f.toast(e.message, true); }
     });
@@ -183,29 +189,29 @@ window.Views.rules = function (container) {
 
   document.getElementById('saveRulesBtn')?.addEventListener('click', async () => {
     try {
-      await window.API.call('saveRules', {
-        rules: {
-          exempt_minutes_per_cycle: Number(document.getElementById('rlExempt').value),
-          waiver_max_instances: Number(document.getElementById('rlInstances').value),
-          exec_late_grace_minutes: Number(document.getElementById('rlLateGrace').value),
-          exec_early_grace_minutes: Number(document.getElementById('rlEarlyGrace').value),
-          extra_work_min_minutes: Number(document.getElementById('rlExtra').value),
-          working_days_per_cycle: Number(document.getElementById('rlDays').value),
-          payroll_max_hours_per_cycle: Number(document.getElementById('rlCap').value),
-          saturday_relaxed_out: document.getElementById('rlSat').checked,
-          night_shift_cross_midnight: document.getElementById('rlNight').checked,
-          max_leave_offset_minutes: Math.max(0, Number(document.getElementById('rlLeaveOffset').value || 60)),
-          max_leave_daily_minutes: (() => {
-            const raw = String(document.getElementById('rlLeaveCap').value || '').trim();
-            if (!raw || raw === '0' || raw === '0:00' || raw === '00:00') return 0;
-            const m = raw.match(/^(\d{1,2}):(\d{1,2})$/);
-            if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
-            if (/^\d{1,2}$/.test(raw)) return parseInt(raw, 10) * 60;
-            throw new Error('Use HH:MM format for Max Daily SL/PTO Fixed Cap (e.g. 08:00), or leave blank for Auto.');
-          })()
-        }
-      });
-      await window.App.refreshBootstrap();
+      const nextRules = {
+        exempt_minutes_per_cycle: Number(document.getElementById('rlExempt').value),
+        waiver_max_instances: Number(document.getElementById('rlInstances').value),
+        exec_late_grace_minutes: Number(document.getElementById('rlLateGrace').value),
+        exec_early_grace_minutes: Number(document.getElementById('rlEarlyGrace').value),
+        extra_work_min_minutes: Number(document.getElementById('rlExtra').value),
+        working_days_per_cycle: Number(document.getElementById('rlDays').value),
+        payroll_max_hours_per_cycle: Number(document.getElementById('rlCap').value),
+        saturday_relaxed_out: document.getElementById('rlSat').checked,
+        night_shift_cross_midnight: document.getElementById('rlNight').checked,
+        max_leave_offset_minutes: Math.max(0, Number(document.getElementById('rlLeaveOffset').value || 60)),
+        max_leave_daily_minutes: (() => {
+          const raw = String(document.getElementById('rlLeaveCap').value || '').trim();
+          if (!raw || raw === '0' || raw === '0:00' || raw === '00:00') return 0;
+          const m = raw.match(/^(\d{1,2}):(\d{1,2})$/);
+          if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+          if (/^\d{1,2}$/.test(raw)) return parseInt(raw, 10) * 60;
+          throw new Error('Use HH:MM format for Max Daily SL/PTO Fixed Cap (e.g. 08:00), or leave blank for Auto.');
+        })()
+      };
+      await window.API.call('saveRules', { rules: nextRules });
+      st.rules = Object.assign({}, st.rules, nextRules);
+      window.Views.rules(container);
       f.toast('Global rules updated.');
     } catch (e) { f.toast(e.message, true); }
   });
