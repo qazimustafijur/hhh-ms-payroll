@@ -100,6 +100,7 @@ window.Views.payroll = function (container) {
           <button id="exportSalaryXlsxBtn" class="btn btn-primary btn-sm">Export Excel (.xlsx)</button>
           <button id="finalSalaryPdfBtn" class="btn btn-sky btn-sm">Final Salary Sheet (PDF)</button>
           <button id="printSalarySheetBtn" class="btn btn-soft btn-sm">Print Salary Sheet</button>
+          <button id="cycleDocsBtn" class="btn btn-sky btn-sm">Cycle Docs${(() => { const n = window.DocsHelper.matching({ cycleId: cyc.cycleId }).length; return n ? ' (' + n + ')' : ''; })()}</button>
           <button id="exportSalaryCsvBtn" class="btn btn-soft btn-sm">Export QBO CSV</button>
         </div>
       </div>
@@ -530,6 +531,9 @@ window.Views.payroll = function (container) {
     window.PdfExport.openPrintDocument(`${cyc.cycleId} Final Salary Sheet`, html, true);
   });
 
+  document.getElementById('cycleDocsBtn')?.addEventListener('click', () => {
+    window.DocsHelper.openModal({ cycleId: cyc.cycleId, company: cyc.company });
+  });
   document.getElementById('exportSalaryCsvBtn')?.addEventListener('click', () => {
     window.PdfExport.downloadCSV(
       `${cyc.cycleId}_Payroll_QBO_Summary.csv`,

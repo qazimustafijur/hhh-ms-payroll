@@ -207,7 +207,7 @@ window.Views.reports = function (container) {
     return `
       <div style="${isLast ? '' : 'page-break-after:always;margin-bottom:28px;padding-bottom:20px;border-bottom:2px dashed #d1d5db;'}">
         <h1>${f.esc(coFull)} — Timecard Report${f.esc(shiftLabel)}</h1>
-        <div class="meta"><strong>Employee:</strong> <span class="emp-name">${f.esc(emp.fullName)}</span> (${f.esc(emp.empId)}) · <strong>Type:</strong> ${f.esc(emp.designation)} · <strong>Shift:</strong> ${f.esc(emp.shiftType)} · <strong>Period:</strong> ${f.esc(dateTag)}</div>
+        <div class="meta"><strong>Employee:</strong> <span class="emp-name">${f.esc(emp.fullName)}</span> (${f.esc(emp.empId)}) · <strong>Type:</strong> ${f.esc(emp.designation)} · <strong>Shift:</strong> ${f.esc(emp.shiftType)} · <strong>Period:</strong> ${f.esc(dateTag)} · <strong>Docs:</strong> ${window.DocsHelper.linksHtml({ empId: emp.empId, cycleId: cyc.cycleId })}</div>
         <table>
           <thead><tr>${cols.map(col => `<th class="${col.cls}">${f.esc(col.label)}</th>`).join('')}</tr></thead>
           <tbody>

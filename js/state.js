@@ -18,6 +18,7 @@ window.AppState = {
   pendingChanges: [],
   loans: [],
   leaveLedger: [],
+  documents: [],
   users: [],
   auditLog: [],
   reportShowCalc: true,
@@ -149,5 +150,160 @@ window.CycleUndo = {
   count(cyc) {
     if (!cyc || !cyc.cycleId) return 0;
     return (this.stacks[cyc.cycleId] || []).length;
+  }
+};
+
+window.DocsHelper = {
+  matching({ empId, cycleId, date } = {}) {
+    const docs = (window.AppState.documents || []).filter(d => d.status !== 'DELETED');
+    return docs.filter(d => {
+      if (empId && String(d.empId) !== String(empId)) return false;
+      if (cycleId && String(d.cycleId) !== String(cycleId)) return false;
+      if (date && String(d.date) !== String(date)) return false;
+      return true;
+    });
+  },
+  linksHtml({ empId, cycleId, date } = {}) {
+    const list = this.matching({ empId, cycleId, date });
+    if (!list.length) return '<span class="muted tiny">—</span>';
+    return list.map(d =>
+      `<a href="${window.Fmt.esc(d.driveUrl)}" target="_blank" rel="noopener" title="${window.Fmt.esc(d.fileName + ' (' + d.status + ')')}" style="color:var(--sky);font-weight:600;text-decoration:underline;margin-right:4px;">${window.Fmt.esc(d.category || 'Doc')}</a>`
+    ).join('');
+  },
+  readFileBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        const idx = res.indexOf(',');
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('Failed to read file.'));
+      reader.readAsDataURL(file);
+    });
+  },
+  openModal({ emp = null, cycleId = '', company = '', date = '', isGlobal = false } = {}) {
+    const st = window.AppState;
+    const f = window.Fmt;
+    const isAdmin = window.Auth.hasRole('ADMIN');
+    const canUpload = window.Auth.hasRole('MAKER');
+    const co = isGlobal ? (company || 'BOTH') : ((emp && emp.company) || company || (st.activeCycle && st.activeCycle.company) || 'HHH');
+    const empId = isGlobal ? 'GLOBAL' : (emp ? String(emp.empId) : '');
+    const empName = isGlobal ? 'Global Documents' : (emp ? emp.fullName : '');
+    const list = isGlobal
+      ? this.matching({ empId: 'GLOBAL' })
+      : this.matching({ empId: empId || undefined, cycleId: cycleId || undefined, date: date || undefined });
+    const folderUrl = list.find(d => d.folderUrl)?.folderUrl || '';
+
+    const title = isGlobal
+      ? 'Global Documents — HR Policy, Leave Policy & Handbooks'
+      : emp
+        ? `Documents — ${emp.fullName}${cycleId ? ' (' + cycleId + ')' : ''}${date ? ' · ' + f.dateWithDay(date) : ''}`
+        : `Cycle Documents — ${cycleId}`;
+
+    const rowsHtml = list.length ? list.map(d => `
+      <tr>
+        <td><a href="${f.esc(d.driveUrl)}" target="_blank" rel="noopener" style="color:var(--sky);font-weight:700;">${f.esc(d.fileName)}</a>
+          ${d.remarks ? `<div class="tiny muted">${f.esc(d.remarks)}</div>` : ''}
+        </td>
+        <td>${f.esc(d.category)}</td>
+        <td class="tiny">${f.esc(d.date ? f.dateWithDay(d.date) : (d.cycleId || '—'))}</td>
+        <td><span class="pill ${d.status === 'APPROVED' ? 'pill-green' : (d.status === 'REJECTED' ? 'pill-red' : 'pill-amber')}">${f.esc(d.status)}</span></td>
+        <td>
+          ${isAdmin ? `<button class="btn btn-danger btn-sm" data-doc-del="${f.esc(d.docId)}">Delete</button>` : ''}
+        </td>
+      </tr>
+    `).join('') : `<tr><td colspan="5" class="muted">No documents uploaded yet.</td></tr>`;
+
+    const uploadHtml = canUpload ? `
+      <div style="margin-top:12px;padding:12px;background:var(--green-soft);border:1px solid var(--green-border);border-radius:8px;">
+        <div class="tiny" style="font-weight:700;color:var(--green);margin-bottom:6px;">Upload New Document ${emp && cycleId ? '(Saved in Employee folder + Shortcut in Cycle folder)' : ''}</div>
+        <div class="form-grid">
+          ${isGlobal ? `
+          <div class="field"><label>Company Scope</label>
+            <select id="docScopeCo" class="input input-sm">
+              <option value="BOTH">Shared (Both HHH &amp; MS)</option>
+              <option value="HHH">HHH Distribution LLC Only</option>
+              <option value="MS">MS Produce Corp Only</option>
+            </select>
+          </div>` : ''}
+          <div class="field"><label>Category</label>
+            <select id="docCat" class="input input-sm">
+              ${isGlobal ? `
+                <option value="HR Policy">HR Policy</option>
+                <option value="Leave Policy">Leave Policy</option>
+                <option value="Employee Handbook">Employee Handbook</option>
+                <option value="SOP / Rules">SOP / Rules</option>
+                <option value="Payroll Calendar">Payroll Calendar</option>
+                <option value="Other">Other</option>
+              ` : `
+                <option value="Leave App">Leave Application</option>
+                <option value="Missed Punch">Missed Punch Form</option>
+                <option value="Personal Doc">Personal Doc (ID / W-4 / Offer)</option>
+                <option value="Loan">Loan / Advance Slip</option>
+                <option value="Other">Other</option>
+              `}
+            </select>
+          </div>
+          <div class="field"><label>Document Date</label><input type="date" id="docDate" class="input input-sm" value="${f.esc(date || '')}" /></div>
+          <div class="field"><label>Remarks</label><input type="text" id="docRemarks" class="input input-sm" placeholder="Optional note" /></div>
+          <div class="field"><label>File (PDF / Image / Doc)</label><input type="file" id="docFileInput" class="input input-sm" /></div>
+        </div>
+        <div class="row between wrap gap-sm mt-xs">
+          <span class="tiny muted">${window.Auth.hasRole('APPROVER') ? 'Will be approved immediately.' : 'Will be sent to Approver queue for approval.'}</span>
+          <button id="docUploadBtn" class="btn btn-primary btn-sm">Upload Document</button>
+        </div>
+      </div>
+    ` : '';
+
+    const body = `
+      ${folderUrl ? `<div class="mb-sm"><a href="${f.esc(folderUrl)}" target="_blank" rel="noopener" class="btn btn-sky btn-sm">Open Google Drive Folder</a></div>` : ''}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>File</th><th>Category</th><th>Date / Cycle</th><th>Status</th><th></th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      ${uploadHtml}
+    `;
+
+    window.App.openModal(title, body, [
+      { label: 'Close', cls: 'btn-soft', onClick: () => window.App.closeModal() }
+    ]);
+
+    document.querySelectorAll('[data-doc-del]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Delete this document from Google Drive? (Admin only)')) return;
+        try {
+          await window.API.call('deleteDocument', { docId: btn.dataset.docDel });
+          await window.App.refreshBootstrap();
+          window.DocsHelper.openModal({ emp, cycleId, company: co, date, isGlobal });
+          f.toast('Document deleted.');
+        } catch (e) { f.toast(e.message, true); }
+      });
+    });
+
+    document.getElementById('docUploadBtn')?.addEventListener('click', async () => {
+      const input = document.getElementById('docFileInput');
+      const file = input?.files?.[0];
+      if (!file) return f.toast('Select a file first.', true);
+      if (file.size > 10 * 1024 * 1024) return f.toast('File too large (max 10 MB).', true);
+      try {
+        const base64Data = await window.DocsHelper.readFileBase64(file);
+        const finalCo = isGlobal ? (document.getElementById('docScopeCo')?.value || 'BOTH') : co;
+        const res = await window.API.call('uploadDocument', {
+          isGlobal, company: finalCo, empId, empName, cycleId,
+          date: document.getElementById('docDate').value || date,
+          category: document.getElementById('docCat').value,
+          remarks: document.getElementById('docRemarks').value.trim(),
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          base64Data
+        });
+        await window.App.refreshBootstrap();
+        window.DocsHelper.openModal({ emp, cycleId, company: co, date, isGlobal });
+        f.toast(res.status === 'APPROVED' ? 'Document uploaded & approved.' : 'Document uploaded (pending Approver approval).');
+      } catch (e) { f.toast(e.message, true); }
+    });
   }
 };

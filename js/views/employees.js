@@ -121,7 +121,10 @@ window.Views.employees = function (container) {
                 <td>${splitBadge(e)}</td>
                 <td>${e.exceptionFlags?.trackLateEarly ? '<span class="pill pill-amber">ON</span>' : '<span class="tiny muted">OFF</span>'}</td>
                 <td><span class="pill ${e.status === 'Active' ? 'pill-green' : 'pill-red'}">${f.esc(e.status)}</span></td>
-                <td>${canEdit ? `<button class="btn btn-sm btn-soft" data-edit-emp="${f.esc(e.empId)}">Edit</button>` : ''}</td>
+                <td class="row gap-xs">
+                  <button class="btn btn-sm btn-sky" data-docs-emp="${f.esc(e.empId)}" title="Employee Documents & Drive Folder">Docs${(() => { const n = window.DocsHelper.matching({ empId: e.empId }).length; return n ? ' (' + n + ')' : ''; })()}</button>
+                  ${canEdit ? `<button class="btn btn-sm btn-soft" data-edit-emp="${f.esc(e.empId)}">Edit</button>` : ''}
+                </td>
               </tr>`).join('')}
           </tbody>
         </table>
@@ -414,6 +417,12 @@ window.Views.employees = function (container) {
 
   document.getElementById('addEmpBtn')?.addEventListener('click', () => openEditor(null));
   document.getElementById('batchEditEmpBtn')?.addEventListener('click', openBatchEditor);
+  document.querySelectorAll('[data-docs-emp]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const emp = st.employees.find(x => x.empId === btn.dataset.docsEmp);
+      if (emp) window.DocsHelper.openModal({ emp });
+    });
+  });
   document.querySelectorAll('[data-edit-emp]').forEach(btn => {
     btn.addEventListener('click', () => {
       const emp = st.employees.find(x => x.empId === btn.dataset.editEmp);

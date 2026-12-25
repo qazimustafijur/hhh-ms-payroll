@@ -299,7 +299,10 @@ window.Views.timesheet = function (container) {
                     <td class="num">${c.earlyMin ? `<span class="pill pill-amber">${f.minToHHMM(c.earlyMin)}</span>` : '-'}</td>
                     <td class="num">${c.extraMin ? `<span class="pill pill-green">${f.minToHHMM(c.extraMin)}</span>` : '-'}</td>
                     <td><input type="text" class="input input-sm" style="width:150px;" data-tc="${i}" data-f="remarks" value="${f.esc(t.remarks || '')}" ${locked ? 'disabled' : ''} /></td>
-                    <td>${!locked ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}</td>
+                    <td class="row gap-xs">
+                      <button class="btn btn-sm btn-sky" data-ts-doc="${i}" title="Attach / view doc for this day">Doc${(() => { const n = window.DocsHelper.matching({ empId: t.empId, cycleId: cyc.cycleId, date: t.date }).length; return n ? ' (' + n + ')' : ''; })()}</button>
+                      ${!locked ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}
+                    </td>
                   </tr>`;
               }).join('')}
           </tbody>
@@ -439,6 +442,13 @@ window.Views.timesheet = function (container) {
       const val = (el.dataset.f === 'clockIn' || el.dataset.f === 'clockOut') ? f.roundTimeHHMM(el.value) : el.value;
       cyc.timecards[i][el.dataset.f] = val;
       window.Views.timesheet(container);
+    });
+  });
+  document.querySelectorAll('[data-ts-doc]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const t = cyc.timecards[Number(btn.dataset.tsDoc)];
+      const emp = st.employees.find(e => String(e.empId) === String(t.empId)) || { empId: t.empId, fullName: t.fullName, company: t.company || cyc.company };
+      window.DocsHelper.openModal({ emp, cycleId: cyc.cycleId, company: cyc.company, date: t.date });
     });
   });
   document.querySelectorAll('[data-del-tc]').forEach(btn => {

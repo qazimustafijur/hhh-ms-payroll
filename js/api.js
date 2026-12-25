@@ -4,24 +4,50 @@
  * or operates seamlessly on in-memory DEMO_DATA when API_URL is empty.
  */
 window.API = {
+  _inFlight: new Set(),
   async call(action, payload = {}) {
-    if (window.AppState.isDemoMode) {
-      return this.mock(action, payload);
+    // Prevent accidental double-click / duplicate simultaneous requests
+    const sig = action + ':' + (payload && payload.base64Data ? (payload.fileName || '') : JSON.stringify(payload || {}));
+    if (this._inFlight.has(sig)) {
+      throw new Error('Already processing — please wait...');
+    }
+    this._inFlight.add(sig);
+
+    const activeBtn = (document.activeElement && document.activeElement.tagName === 'BUTTON') ? document.activeElement : null;
+    const prevDisabled = activeBtn ? activeBtn.disabled : false;
+    const prevOpacity = activeBtn ? activeBtn.style.opacity : '';
+    if (activeBtn && !prevDisabled) {
+      activeBtn.disabled = true;
+      activeBtn.style.opacity = '0.6';
+      activeBtn.dataset.apiBusy = '1';
     }
 
-    const res = await fetch(window.APP_CONFIG.API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids CORS preflight on Apps Script
-      body: JSON.stringify({
-        action,
-        year: window.AppState.year,
-        idToken: window.AppState.idToken,
-        payload
-      })
-    });
-    const json = await res.json();
-    if (!json.ok) throw new Error(json.error || 'Server error');
-    return json.data;
+    try {
+      if (window.AppState.isDemoMode) {
+        return this.mock(action, payload);
+      }
+
+      const res = await fetch(window.APP_CONFIG.API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action,
+          year: window.AppState.year,
+          idToken: window.AppState.idToken,
+          payload
+        })
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'Server error');
+      return json.data;
+    } finally {
+      this._inFlight.delete(sig);
+      if (activeBtn && activeBtn.dataset.apiBusy === '1') {
+        activeBtn.disabled = prevDisabled;
+        activeBtn.style.opacity = prevOpacity;
+        delete activeBtn.dataset.apiBusy;
+      }
+    }
   },
 
   mock(action, p) {
@@ -40,6 +66,7 @@ window.API = {
           pendingChanges: db.pendingChanges.filter(r => inScope(r.company)),
           loans: db.loans.filter(l => inScope(l.Company)),
           leaveLedger: (db.leaveLedger || []).filter(l => inScope(l.Company)),
+          documents: (db.documents || []).filter(d => d.status !== 'DELETED' && (d.company === 'BOTH' || inScope(d.company))),
           users: u.role === 'ADMIN' ? (db.users || []).slice() : [],
           auditLog: db.auditLog.slice()
         };
@@ -110,6 +137,9 @@ window.API = {
                 window.AppState.activeCycle.payrollOverrides = JSON.parse(JSON.stringify(detail.payrollOverrides));
               }
             }
+          } else if (req.entityType === 'DOCUMENT') {
+            const doc = (db.documents || []).find(d => d.docId === req.requestId);
+            if (doc) { doc.status = 'APPROVED'; doc.approvedBy = u.email; }
           } else if (req.entityType === 'ATTENDANCE_IMPORT') {
             const detail = db.cycleDetails[req.newData.cycleId];
             if (detail) {
@@ -228,6 +258,57 @@ window.API = {
         db.auditLog.unshift({ Timestamp: new Date().toISOString(), UserEmail: u.email, Role: u.role, EntityType: 'USER_ROLE', EntityID: email, Action: 'DELETE', OldValue: email, NewValue: '', Reason: 'Admin UI' });
         return { email, status: 'DELETED' };
       }
+      case 'listDocuments': {
+        db.documents = db.documents || [];
+        return db.documents.filter(d => {
+          if (d.status === 'DELETED') return false;
+          if (!inScope(d.company)) return false;
+          if (p.empId && String(d.empId) !== String(p.empId)) return false;
+          if (p.cycleId && String(d.cycleId) !== String(p.cycleId)) return false;
+          return true;
+        });
+      }
+      case 'uploadDocument': {
+        db.documents = db.documents || [];
+        const isG = Boolean(p.isGlobal);
+        const docId = 'DOC-' + Date.now().toString().slice(-6);
+        const autoApp = (u.role === 'APPROVER' || u.role === 'ADMIN');
+        const doc = {
+          docId, company: isG ? (p.company || 'BOTH') : (p.company || 'HHH'),
+          empId: isG ? 'GLOBAL' : (p.empId || ''), empName: isG ? 'Global Documents' : (p.empName || ''),
+          cycleId: isG ? 'GLOBAL' : (p.cycleId || ''), date: p.date || '',
+          category: p.category || (isG ? 'HR Policy' : 'Personal Doc'),
+          fileName: p.fileName || 'document.pdf', driveFileId: 'demo-' + docId,
+          driveUrl: 'https://drive.google.com/file/d/DEMO_' + docId + '/view',
+          folderUrl: 'https://drive.google.com/drive/folders/DEMO_' + (isG ? 'GLOBAL' : (p.empId || p.cycleId)),
+          shortcutId: (!isG && p.empId && p.cycleId) ? ('sc-' + docId) : '',
+          status: autoApp ? 'APPROVED' : 'PENDING',
+          uploadedBy: u.email, uploadedAt: new Date().toISOString(),
+          approvedBy: autoApp ? u.email : '', remarks: p.remarks || ''
+        };
+        db.documents.unshift(doc);
+        if (!autoApp) {
+          db.pendingChanges.unshift({
+            requestId: docId, entityType: 'DOCUMENT', targetId: p.empId || p.cycleId,
+            action: 'UPLOAD', company: doc.company, oldData: {}, newData: doc,
+            reason: doc.remarks || ('Document upload: ' + doc.fileName),
+            status: 'PENDING', submittedBy: u.email, submittedAt: doc.uploadedAt
+          });
+        }
+        return doc;
+      }
+      case 'deleteDocument': {
+        if (u.role !== 'ADMIN') throw new Error('Admin role required to delete documents.');
+        const doc = (db.documents || []).find(d => d.docId === p.docId);
+        if (doc) doc.status = 'DELETED';
+        return { docId: p.docId, status: 'DELETED' };
+      }
+      case 'getGlobalFolder':
+        return { company: p.company || 'BOTH', folderUrl: 'https://drive.google.com/drive/folders/DEMO_GLOBAL' };
+      case 'getEmployeeFolder':
+        return { empId: p.empId, folderUrl: 'https://drive.google.com/drive/folders/DEMO_' + p.empId };
+      case 'createAllEmployeeFolders':
+        return { count: db.employees.length, folders: db.employees.map(e => ({ empId: e.empId, fullName: e.fullName })) };
       case 'saveRules':
         db.rules = Object.assign({}, db.rules, p.rules);
         return { updated: true };

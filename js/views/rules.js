@@ -87,6 +87,16 @@ window.Views.rules = function (container) {
     `}
 
     <div class="card mb-sm">
+      <div class="row between wrap gap-sm">
+        <div>
+          <h3 class="card-title" style="margin:0;">Global Documents (HR Policy, Leave Policy, Handbooks)</h3>
+          <div class="tiny muted">Stored in Google Drive <code>Payroll_Archive / Global_Documents / [Shared | HHH | MS]</code>. Viewable by anyone with the link.</div>
+        </div>
+        <button id="openGlobalDocsBtn" class="btn btn-sky btn-sm">Open Global Documents (${window.DocsHelper ? window.DocsHelper.matching({ empId: 'GLOBAL' }).length : 0})</button>
+      </div>
+    </div>
+
+    <div class="card mb-sm">
       <h3 class="card-title">Global Payroll &amp; Attendance Rules</h3>
       <div class="form-grid">
         <div class="field"><label>Per-Cycle Exempt Waiver (minutes)</label><input id="rlExempt" type="number" class="input" value="${r.exempt_minutes_per_cycle ?? 30}" ${!isAdmin ? 'disabled' : ''} /></div>
@@ -110,6 +120,7 @@ window.Views.rules = function (container) {
         <div class="row gap-sm wrap">
           <input id="newYearInput" type="number" class="input input-sm" value="${Number(st.year) + 1}" style="width:110px;" />
           <button id="initYearBtn" class="btn btn-sky btn-sm">Initialize New Year Sheet</button>
+          <button id="syncEmpFoldersBtn" class="btn btn-primary btn-sm">Sync All Employee &amp; Global Folders</button>
         </div>
         <p class="tiny muted mt-xs">Creates a private <code>HHH_MS_Payroll_DB_YYYY</code> spreadsheet inside your Drive <code>Payroll_Archive</code> folder.</p>
       </div>
@@ -201,5 +212,14 @@ window.Views.rules = function (container) {
         ? `Year ${yr} already exists — added to dropdown.`
         : `Year ${yr} database spreadsheet initialized and added to dropdown.`);
     } catch (e) { f.toast(e.message, true); }
+  });
+  document.getElementById('syncEmpFoldersBtn')?.addEventListener('click', async () => {
+    try {
+      const res = await window.API.call('createAllEmployeeFolders', {});
+      f.toast(`Synced ${res.count || 0} employee folders in Google Drive.`);
+    } catch (e) { f.toast(e.message, true); }
+  });
+  document.getElementById('openGlobalDocsBtn')?.addEventListener('click', () => {
+    window.DocsHelper.openModal({ isGlobal: true, company: 'BOTH' });
   });
 };

@@ -35,6 +35,10 @@ window.Views.approvals = function (container) {
   });
 
   const diffHtml = (p) => {
+    if (p.entityType === 'DOCUMENT') {
+      const d = p.newData || {};
+      return `<div class="tiny"><strong>${f.esc(d.category || 'Document')}</strong> · <a href="${f.esc(d.driveUrl || '#')}" target="_blank" rel="noopener" style="color:var(--sky);font-weight:700;">View ${f.esc(d.fileName || 'File')}</a>${d.cycleId ? ` · Cycle ${f.esc(d.cycleId)}` : ''}${d.date ? ` · ${f.esc(f.dateWithDay(d.date))}` : ''}</div>`;
+    }
     if (p.entityType === 'CYCLE_EDIT') {
       const sum = p.newData?.summary || {};
       const tot = sum.totals || {};
@@ -91,7 +95,7 @@ window.Views.approvals = function (container) {
                 <tr>
                   ${isApprover ? `<td>${p.status === 'PENDING' ? `<input type="checkbox" data-ap-sel="${f.esc(p.requestId)}" ${apSel.has(String(p.requestId)) ? 'checked' : ''} />` : ''}</td>` : ''}
                   <td>${f.esc(p.requestId)}</td>
-                  <td><span class="pill ${p.entityType === 'ATTENDANCE_IMPORT' ? 'pill-sky' : 'pill-green'}">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? 'ATTENDANCE' : (p.entityType === 'CYCLE_EDIT' ? 'CYCLE EDIT' : 'EMPLOYEE'))}</span><div class="tiny muted">${f.esc(p.action)}</div></td>
+                  <td><span class="pill ${p.entityType === 'ATTENDANCE_IMPORT' ? 'pill-sky' : 'pill-green'}">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? 'ATTENDANCE' : (p.entityType === 'CYCLE_EDIT' ? 'CYCLE EDIT' : (p.entityType === 'DOCUMENT' ? 'DOCUMENT' : 'EMPLOYEE')))}</span><div class="tiny muted">${f.esc(p.action)}</div></td>
                   <td><span class="emp-name">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? p.targetId : (p.newData?.fullName || p.targetId))}</span><div class="tiny muted">${f.esc(p.company)} · ${f.esc(p.targetId)}</div></td>
                   <td>${diffHtml(p)}<div class="tiny muted">${f.esc(p.reason)}</div></td>
                   <td>${f.esc(p.submittedBy)}</td>

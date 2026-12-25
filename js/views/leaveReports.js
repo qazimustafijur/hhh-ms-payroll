@@ -87,7 +87,7 @@ window.Views.leaveReports = function (container) {
           ${flt.types.has('PTO') ? '<th colspan="3" style="text-align:center;">Paid Time Off (PTO)/hr</th>' : ''}
           ${flt.types.has('SL') ? '<th colspan="3" style="text-align:center;">Sick Leave (SL)/hr</th>' : ''}
           ${flt.types.has('LWP') ? '<th rowspan="2" class="num">LWP Consumed/hr</th>' : ''}
-          <th rowspan="2">Remarks</th>
+          <th rowspan="2">Remarks</th><th rowspan="2">Docs</th>
         </tr>
         <tr>
           ${flt.types.has('PTO') ? '<th class="num">Ent.</th><th class="num">Cons.</th><th class="num">Bal.</th>' : ''}
@@ -104,7 +104,7 @@ window.Views.leaveReports = function (container) {
             ${flt.types.has('PTO') ? `<td class="num">${fmtHrs(s.ptoEnt)}</td><td class="num">${fmtHrs(s.ptoCons)}</td><td class="num"><strong>${fmtHrs(s.ptoBal)}</strong></td>` : ''}
             ${flt.types.has('SL') ? `<td class="num">${fmtHrs(s.slEnt)}</td><td class="num">${fmtHrs(s.slCons)}</td><td class="num"><strong>${fmtHrs(s.slBal)}</strong></td>` : ''}
             ${flt.types.has('LWP') ? `<td class="num">${fmtHrs(s.lwpCons)}</td>` : ''}
-            <td class="tiny">${f.esc(s.remarks)}</td>
+            <td class="tiny">${f.esc(s.remarks)}</td><td class="tiny">${window.DocsHelper.linksHtml({ empId: s.emp.empId })}</td>
           </tr>`).join('') : `<tr><td colspan="12" class="muted">No employees match the selected filters.</td></tr>`}
       </tbody>
     </table>
@@ -123,9 +123,9 @@ window.Views.leaveReports = function (container) {
         </tbody>
       </table>
       <table>
-        <thead><tr><th>Pay Period</th><th>Date</th><th>Type</th><th class="num">Hours</th><th>Approval Status</th><th>Remarks</th></tr></thead>
+        <thead><tr><th>Pay Period</th><th>Date</th><th>Type</th><th class="num">Hours</th><th>Approval Status</th><th>Remarks</th><th>Doc</th></tr></thead>
         <tbody>
-          ${s.rows.length ? s.rows.map(r => `<tr><td>${f.esc(r.PayPeriod || r.CycleID || '')}</td><td>${f.esc(f.dateWithDay(r.Date))}</td><td>${f.esc(r.LeaveType)}</td><td class="num">${fmtHrs(r.Hours)}</td><td>${f.esc(r.ApprovalStatus || '')}</td><td>${f.esc(r.Remarks || '')}</td></tr>`).join('') : `<tr><td colspan="6" class="muted">No leave transactions match the current filter.</td></tr>`}
+          ${s.rows.length ? s.rows.map(r => `<tr><td>${f.esc(r.PayPeriod || r.CycleID || '')}</td><td>${f.esc(f.dateWithDay(r.Date))}</td><td>${f.esc(r.LeaveType)}</td><td class="num">${fmtHrs(r.Hours)}</td><td>${f.esc(r.ApprovalStatus || '')}</td><td>${f.esc(r.Remarks || '')}</td><td class="tiny">${window.DocsHelper.linksHtml({ empId: s.emp.empId, date: r.Date })}</td></tr>`).join('') : `<tr><td colspan="6" class="muted">No leave transactions match the current filter.</td></tr>`}
         </tbody>
       </table>
     </div>
