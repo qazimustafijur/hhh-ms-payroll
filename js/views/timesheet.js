@@ -287,7 +287,7 @@ window.Views.timesheet = function (container) {
                     <td><span class="emp-name">${f.esc(t.fullName)}</span><div class="tiny muted">${f.esc(t.empId)}</div></td>
                     <td><input type="date" class="input input-sm" data-tc="${i}" data-f="date" value="${f.esc(t.date)}" ${locked ? 'disabled' : ''} /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
-                      <select class="input input-sm" data-tc="${i}" data-f="shiftType" ${locked ? 'disabled' : ''}>
+                      <select class="hover-select" data-tc="${i}" data-f="shiftType" ${locked ? 'disabled' : ''}>
                         <option value="Day" ${t.shiftType === 'Day' ? 'selected' : ''}>Day</option>
                         <option value="Night" ${t.shiftType === 'Night' ? 'selected' : ''}>Night</option>
                       </select>
@@ -295,7 +295,7 @@ window.Views.timesheet = function (container) {
                     <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockIn" value="${f.esc(f.roundTimeHHMM(t.clockIn || ''))}" ${locked ? 'disabled' : ''} /></td>
                     <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" ${locked ? 'disabled' : ''} /></td>
                     <td>
-                      <select class="input input-sm" data-tc="${i}" data-f="status" ${locked ? 'disabled' : ''}>
+                      <select class="hover-select" data-tc="${i}" data-f="status" ${locked ? 'disabled' : ''}>
                         ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
                       </select>
                     </td>
@@ -303,10 +303,10 @@ window.Views.timesheet = function (container) {
                     <td class="num">${c.lateMin ? `<span class="pill pill-red">${f.minToHHMM(c.lateMin)}</span>` : '-'}</td>
                     <td class="num">${c.earlyMin ? `<span class="pill pill-amber">${f.minToHHMM(c.earlyMin)}</span>` : '-'}</td>
                     <td class="num">${c.extraMin ? `<span class="pill pill-green">${f.minToHHMM(c.extraMin)}</span>` : '-'}</td>
-                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:62px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="ptoMin" value="${t.ptoMin ? f.minToHHMM(t.ptoMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
-                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:62px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="slMin" value="${t.slMin ? f.minToHHMM(t.slMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
-                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:62px;text-align:center;" title="LWP (HH:MM)" data-tc-hhmm="${i}" data-f="lwpMin" value="${t.lwpMin ? f.minToHHMM(t.lwpMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
-                    <td><input type="text" class="input input-sm" style="width:150px;" data-tc="${i}" data-f="remarks" value="${f.esc(t.remarks || '')}" ${locked ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="ptoMin" value="${t.ptoMin ? f.minToHHMM(t.ptoMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="slMin" value="${t.slMin ? f.minToHHMM(t.slMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="LWP (HH:MM)" data-tc-hhmm="${i}" data-f="lwpMin" value="${t.lwpMin ? f.minToHHMM(t.lwpMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
+                    <td><input type="text" class="input input-sm" style="width:120px;" data-tc="${i}" data-f="remarks" value="${f.esc(t.remarks || '')}" ${locked ? 'disabled' : ''} /></td>
                     <td class="row gap-xs">
                       <button class="btn btn-sm btn-sky" data-ts-doc="${i}" title="Attach / view doc for this day">Doc${(() => { const n = window.DocsHelper.matching({ empId: t.empId, cycleId: cyc.cycleId, date: t.date }).length; return n ? ' (' + n + ')' : ''; })()}</button>
                       ${!locked ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}
