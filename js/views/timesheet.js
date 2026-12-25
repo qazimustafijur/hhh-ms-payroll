@@ -31,6 +31,7 @@ window.Views.timesheet = function (container) {
   window._tsFilter = window._tsFilter || { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', designation: 'ALL', groupBy: 'NONE', date: '', issuesOnly: false };
   if (!window._tsFilter.designation) window._tsFilter.designation = 'ALL';
   if (!window._tsFilter.groupBy) window._tsFilter.groupBy = 'NONE';
+  if (!window._tsFilter.lockStatus) window._tsFilter.lockStatus = 'ALL';
   window._tsCollapsedGroups = window._tsCollapsedGroups instanceof Set ? window._tsCollapsedGroups : new Set();
   const tf = window._tsFilter;
   if (!(tf.empIds instanceof Set)) tf.empIds = new Set();
@@ -69,6 +70,8 @@ window.Views.timesheet = function (container) {
     if (tf.designation !== 'ALL' && getDesig(emp) !== tf.designation) return false;
     if (tf.shift !== 'ALL' && String(t.shiftType || 'Day') !== tf.shift) return false;
     if (tf.status !== 'ALL' && c.status !== tf.status) return false;
+    if (tf.lockStatus === 'LOCKED' && t.dayStatus !== 'CHECKED_LOCKED') return false;
+    if (tf.lockStatus === 'OPEN' && t.dayStatus === 'CHECKED_LOCKED') return false;
     if (tf.date && t.date !== tf.date) return false;
     if (tf.issuesOnly && !(c.lateMin > 0 || c.earlyMin > 0 || ['Absent', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch'].includes(c.status))) return false;
     return true;
@@ -249,6 +252,11 @@ window.Views.timesheet = function (container) {
             <option value="date" ${tf.groupBy === 'date' ? 'selected' : ''}>Group: Date</option>
             <option value="shift" ${tf.groupBy === 'shift' ? 'selected' : ''}>Group: Shift</option>
             <option value="status" ${tf.groupBy === 'status' ? 'selected' : ''}>Group: Status</option>
+          </select>
+          <select id="tsFilterLock" class="input input-sm" title="Filter by daily lock status">
+            <option value="ALL" ${tf.lockStatus === 'ALL' ? 'selected' : ''}>All Lock Status</option>
+            <option value="LOCKED" ${tf.lockStatus === 'LOCKED' ? 'selected' : ''}>Locked Only</option>
+            <option value="OPEN" ${tf.lockStatus === 'OPEN' ? 'selected' : ''}>Unlocked Only</option>
           </select>
           <input id="tsFilterDate" type="date" class="input input-sm" value="${f.esc(tf.date)}" />
           <label class="row gap-xs tiny" style="background:var(--sky-soft);padding:4px 8px;border-radius:6px;border:1px solid var(--sky-border);cursor:pointer;">
@@ -754,10 +762,12 @@ window.Views.timesheet = function (container) {
   });
   document.getElementById('tsFilterShift')?.addEventListener('change', e => { tf.shift = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterStatus')?.addEventListener('change', e => { tf.status = e.target.value; window.Views.timesheet(container); });
+  document.getElementById('tsFilterLock')?.addEventListener('change', e => { tf.lockStatus = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterDate')?.addEventListener('change', e => { tf.date = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterIssues')?.addEventListener('change', e => { tf.issuesOnly = e.target.checked; window.Views.timesheet(container); });
   document.getElementById('tsFilterClear')?.addEventListener('click', () => {
-    window._tsFilter = { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
+    window._tsFilter = { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', designation: 'ALL', groupBy: 'NONE', lockStatus: 'ALL', date: '', issuesOnly: false };
+    window._tsCollapsedGroups?.clear();
     window.Views.timesheet(container);
   });
 
