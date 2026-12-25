@@ -20,6 +20,8 @@ window.Views.timesheet = function (container) {
   }
 
   const locked = !window.Auth.canEditCycle(cyc);
+  const canLockDay = !locked && window.Auth.hasRole('CHECKER');
+  const canUnlockDay = !locked && window.Auth.hasRole('APPROVER');
   const canSubmitToChecker = window.Auth.hasRole('MAKER') && cyc.status === 'DRAFT';
   const lockMsg = cyc.status === 'APPROVED_LOCKED'
     ? 'Approved & Locked (Approver/Admin only)'
@@ -270,6 +272,8 @@ window.Views.timesheet = function (container) {
             <option value="Night">Night</option>
           </select>
           <button id="tsBatchShiftBtn" class="btn btn-sky btn-sm">Apply Shift</button>
+          ${canLockDay ? `<button id="tsBatchLockDayBtn" class="btn btn-primary btn-sm">Check &amp; Lock Day (${selectedVisible.length})</button>` : ''}
+          ${canUnlockDay ? `<button id="tsBatchUnlockDayBtn" class="btn btn-soft btn-sm">Unlock Day (${selectedVisible.length})</button>` : ''}
           <button id="tsBatchDeleteBtn" class="btn btn-danger btn-sm">Delete Selected (${selectedVisible.length})</button>
           <button id="tsBatchClearBtn" class="btn btn-soft btn-sm">Clear Selection</button>
         </div>
@@ -303,21 +307,23 @@ window.Views.timesheet = function (container) {
                 const renderRow = ({ t, i, c }) => {
                 const rowEmp = st.employees.find(e => String(e.empId) === String(t.empId));
                 const maxLeaveStr = f.minToHHMM(window.RulesEngine.getMaxDailyLeaveMin(t.date, rowEmp, st.rules));
+                const isRowLocked = t.dayStatus === 'CHECKED_LOCKED';
+                const rowDis = locked || (isRowLocked && !canUnlockDay);
                 return `
-                  <tr>
-                    ${!locked ? `<td><input type="checkbox" data-ts-sel="${i}" ${tsSel.has(i) ? 'checked' : ''} /></td>` : ''}
-                    <td><span class="emp-name">${f.esc(t.fullName)}</span><div class="tiny muted">${f.esc(t.empId)}</div></td>
-                    <td><input type="date" class="input input-sm" data-tc="${i}" data-f="date" value="${f.esc(t.date)}" ${locked ? 'disabled' : ''} /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
+                  <tr ${isRowLocked ? 'style="background:#f8fafc;"' : ''}>
+                    ${!locked ? `<td><input type="checkbox" data-ts-sel="${i}" ${tsSel.has(i) ? 'checked' : ''} ${(isRowLocked && !canUnlockDay) ? 'disabled title="Checked & locked — Approver/Admin only"' : ''} /></td>` : ''}
+                    <td><span class="emp-name">${f.esc(t.fullName)}</span><div class="tiny muted">${f.esc(t.empId)}${isRowLocked ? ` · <span class="pill pill-green" title="Checked by ${f.esc(t.checkedBy || 'Checker')}">Locked</span>` : ''}</div></td>
+                    <td><input type="date" class="input input-sm" data-tc="${i}" data-f="date" value="${f.esc(t.date)}" ${rowDis ? 'disabled' : ''} /><div class="tiny muted">${f.esc(f.dateWithDay(t.date))}</div></td>
                     <td>
-                      <select class="hover-select" data-tc="${i}" data-f="shiftType" ${locked ? 'disabled' : ''}>
+                      <select class="hover-select" data-tc="${i}" data-f="shiftType" ${rowDis ? 'disabled' : ''}>
                         <option value="Day" ${t.shiftType === 'Day' ? 'selected' : ''}>Day</option>
                         <option value="Night" ${t.shiftType === 'Night' ? 'selected' : ''}>Night</option>
                       </select>
                     </td>
-                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockIn" value="${f.esc(f.roundTimeHHMM(t.clockIn || ''))}" ${locked ? 'disabled' : ''} /></td>
-                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" ${locked ? 'disabled' : ''} /></td>
+                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockIn" value="${f.esc(f.roundTimeHHMM(t.clockIn || ''))}" ${rowDis ? 'disabled' : ''} /></td>
+                    <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" ${rowDis ? 'disabled' : ''} /></td>
                     <td>
-                      <select class="hover-select" data-tc="${i}" data-f="status" ${locked ? 'disabled' : ''}>
+                      <select class="hover-select" data-tc="${i}" data-f="status" ${rowDis ? 'disabled' : ''}>
                         ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
                       </select>
                     </td>
@@ -325,13 +331,15 @@ window.Views.timesheet = function (container) {
                     <td class="num">${c.lateMin ? `<span class="pill pill-red">${f.minToHHMM(c.lateMin)}</span>` : '-'}</td>
                     <td class="num">${c.earlyMin ? `<span class="pill pill-amber">${f.minToHHMM(c.earlyMin)}</span>` : '-'}</td>
                     <td class="num">${c.extraMin ? `<span class="pill pill-green">${f.minToHHMM(c.extraMin)}</span>` : '-'}</td>
-                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="ptoMin" value="${t.ptoMin ? f.minToHHMM(t.ptoMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
-                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="slMin" value="${t.slMin ? f.minToHHMM(t.slMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
-                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="LWP (HH:MM)" data-tc-hhmm="${i}" data-f="lwpMin" value="${t.lwpMin ? f.minToHHMM(t.lwpMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
-                    <td><input type="text" class="input input-sm" style="width:120px;" data-tc="${i}" data-f="remarks" value="${f.esc(t.remarks || '')}" ${locked ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="ptoMin" value="${t.ptoMin ? f.minToHHMM(t.ptoMin) : ''}" placeholder="00:00" ${rowDis ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="slMin" value="${t.slMin ? f.minToHHMM(t.slMin) : ''}" placeholder="00:00" ${rowDis ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="LWP (HH:MM)" data-tc-hhmm="${i}" data-f="lwpMin" value="${t.lwpMin ? f.minToHHMM(t.lwpMin) : ''}" placeholder="00:00" ${rowDis ? 'disabled' : ''} /></td>
+                    <td><input type="text" class="input input-sm" style="width:120px;" data-tc="${i}" data-f="remarks" value="${f.esc(t.remarks || '')}" ${rowDis ? 'disabled' : ''} /></td>
                     <td class="row gap-xs">
                       <button class="btn btn-sm btn-sky" data-ts-doc="${i}" title="Attach / view doc for this day">Doc${(() => { const n = window.DocsHelper.matching({ empId: t.empId, cycleId: cyc.cycleId, date: t.date }).length; return n ? ' (' + n + ')' : ''; })()}</button>
-                      ${!locked ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}
+                      ${(!isRowLocked && canLockDay) ? `<button class="btn btn-sm btn-primary" data-ts-lock="${i}" title="Check & Lock this day for Maker and Checker">Lock</button>` : ''}
+                      ${(isRowLocked && canUnlockDay) ? `<button class="btn btn-sm btn-soft" data-ts-unlock="${i}" title="Unlock this day for editing">Unlock</button>` : ''}
+                      ${(!rowDis && !locked) ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}
                     </td>
                   </tr>`;
                 };
@@ -422,7 +430,7 @@ window.Views.timesheet = function (container) {
 
   // Actual table Select All & batch actions
   document.getElementById('tsSelectAll')?.addEventListener('change', (ev) => {
-    if (ev.target.checked) visibleIndices.forEach(i => tsSel.add(i));
+    if (ev.target.checked) visibleIndices.forEach(i => { if (cyc.timecards[i]?.dayStatus !== 'CHECKED_LOCKED' || canUnlockDay) tsSel.add(i); });
     else visibleIndices.forEach(i => tsSel.delete(i));
     window.Views.timesheet(container);
   });
@@ -436,6 +444,57 @@ window.Views.timesheet = function (container) {
   document.getElementById('tsBatchClearBtn')?.addEventListener('click', () => {
     tsSel.clear();
     window.Views.timesheet(container);
+  });
+  const actorEmail = (st.user && st.user.email) || 'Checker';
+  document.getElementById('tsBatchLockDayBtn')?.addEventListener('click', () => {
+    if (!selectedVisible.length) return;
+    U.push(cyc);
+    const now = new Date().toISOString();
+    let count = 0;
+    selectedVisible.forEach(i => {
+      if (cyc.timecards[i] && cyc.timecards[i].dayStatus !== 'CHECKED_LOCKED') {
+        cyc.timecards[i].dayStatus = 'CHECKED_LOCKED';
+        cyc.timecards[i].checkedBy = actorEmail;
+        cyc.timecards[i].checkedAt = now;
+        count++;
+      }
+    });
+    tsSel.clear();
+    window.Views.timesheet(container);
+    f.toast(`Checked & locked ${count} row(s). Click Save Changes to persist.`);
+  });
+  document.getElementById('tsBatchUnlockDayBtn')?.addEventListener('click', () => {
+    if (!selectedVisible.length) return;
+    U.push(cyc);
+    selectedVisible.forEach(i => {
+      if (cyc.timecards[i]) {
+        cyc.timecards[i].dayStatus = 'OPEN';
+      }
+    });
+    tsSel.clear();
+    window.Views.timesheet(container);
+    f.toast(`Unlocked ${selectedVisible.length} row(s). Click Save Changes to persist.`);
+  });
+  document.querySelectorAll('[data-ts-lock]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.tsLock);
+      U.push(cyc);
+      cyc.timecards[i].dayStatus = 'CHECKED_LOCKED';
+      cyc.timecards[i].checkedBy = actorEmail;
+      cyc.timecards[i].checkedAt = new Date().toISOString();
+      tsSel.delete(i);
+      window.Views.timesheet(container);
+      f.toast('Day checked & locked for Maker and Checker. Click Save Changes to persist.');
+    });
+  });
+  document.querySelectorAll('[data-ts-unlock]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.tsUnlock);
+      U.push(cyc);
+      cyc.timecards[i].dayStatus = 'OPEN';
+      window.Views.timesheet(container);
+      f.toast('Day unlocked. Click Save Changes to persist.');
+    });
   });
   document.getElementById('tsBatchStatusBtn')?.addEventListener('click', () => {
     const val = document.getElementById('tsBatchStatus').value;
