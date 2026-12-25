@@ -5,6 +5,55 @@
  */
 window.API = {
   _inFlight: new Set(),
+  _activeCount: 0,
+  _actionLabel(action) {
+    const map = {
+      getBootstrap: 'Loading latest data...',
+      saveCycle: 'Saving cycle...',
+      createCycle: 'Creating cycle...',
+      submitCycleForCheck: 'Submitting to Checker...',
+      markCycleChecked: 'Marking cycle checked...',
+      approveCycle: 'Approving & locking cycle...',
+      returnCycleToDraft: 'Returning cycle to draft...',
+      submitEmployeeChange: 'Saving employee change...',
+      submitAttendanceImport: 'Submitting attendance import...',
+      reviewPendingChange: 'Processing approval...',
+      uploadDocument: 'Uploading document to Drive...',
+      deleteDocument: 'Deleting document...',
+      createAllEmployeeFolders: 'Syncing Google Drive folders...',
+      saveRules: 'Saving global rules...',
+      saveUser: 'Updating user role...',
+      deleteUser: 'Removing user...',
+      initYear: 'Initializing yearly database...'
+    };
+    return map[action] || 'Processing — please wait...';
+  },
+  _showBusy(label) {
+    this._activeCount += 1;
+    let ov = document.getElementById('globalBusyOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'globalBusyOverlay';
+      ov.className = 'global-busy-overlay';
+      ov.setAttribute('role', 'status');
+      ov.setAttribute('aria-live', 'polite');
+      ov.innerHTML = `<div class="global-busy-card"><div class="global-spinner"></div><div id="globalBusyText" class="global-busy-text">Processing — please wait...</div></div>`;
+      // Trap clicks & key presses while busy
+      ov.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); }, true);
+      ov.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); }, true);
+      document.body.appendChild(ov);
+    }
+    const txt = document.getElementById('globalBusyText');
+    if (txt && label) txt.textContent = label;
+    ov.classList.remove('hidden');
+  },
+  _hideBusy() {
+    this._activeCount = Math.max(0, this._activeCount - 1);
+    if (this._activeCount === 0) {
+      const ov = document.getElementById('globalBusyOverlay');
+      if (ov) ov.classList.add('hidden');
+    }
+  },
   async call(action, payload = {}) {
     // Prevent accidental double-click / duplicate simultaneous requests
     const sig = action + ':' + (payload && payload.base64Data ? (payload.fileName || '') : JSON.stringify(payload || {}));
@@ -14,6 +63,7 @@ window.API = {
     this._inFlight.add(sig);
 
     const activeBtn = (document.activeElement && document.activeElement.tagName === 'BUTTON') ? document.activeElement : null;
+    if (activeBtn) { try { activeBtn.blur(); } catch (_) {} }
     const prevDisabled = activeBtn ? activeBtn.disabled : false;
     const prevOpacity = activeBtn ? activeBtn.style.opacity : '';
     if (activeBtn && !prevDisabled) {
@@ -22,6 +72,7 @@ window.API = {
       activeBtn.dataset.apiBusy = '1';
     }
 
+    this._showBusy(this._actionLabel(action));
     try {
       if (window.AppState.isDemoMode) {
         return this.mock(action, payload);
@@ -42,6 +93,7 @@ window.API = {
       return json.data;
     } finally {
       this._inFlight.delete(sig);
+      this._hideBusy();
       if (activeBtn && activeBtn.dataset.apiBusy === '1') {
         activeBtn.disabled = prevDisabled;
         activeBtn.style.opacity = prevOpacity;
