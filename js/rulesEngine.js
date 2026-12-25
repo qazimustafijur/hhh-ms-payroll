@@ -389,6 +389,7 @@ window.RulesEngine = {
       ? Number(emp.rate || 0)
       : (Number(emp?.rate || 0) / (cycleDays * 9));
     const deductionAmount = adjustedMin < 0 ? Math.round((Math.abs(adjustedMin) / 60) * hourlyEquiv * 100) / 100 : 0;
+    const mealDeductionAmount = totalMealDeductMin > 0 ? Math.round((totalMealDeductMin / 60) * hourlyEquiv * 100) / 100 : 0;
 
     return {
       workedDays,
@@ -396,6 +397,7 @@ window.RulesEngine = {
       mealDeductMinPerDay,
       mealDeductDays,
       totalMealDeductMin,
+      mealDeductionAmount,
       netWorkMin,
       totalExtraMin,
       totalLateMin,
@@ -418,7 +420,8 @@ window.RulesEngine = {
 
     let gross = 0;
     if (emp.payType === 'Hourly') {
-      gross = Math.round(((summary.netWorkMin ?? summary.totalWorkMin) / 60) * Number(emp.rate || 0) * 100) / 100;
+      // Show full raw totalWorkMin in Hours & Gross; meal deduction goes as negative Adjustment
+      gross = Math.round((summary.totalWorkMin / 60) * Number(emp.rate || 0) * 100) / 100;
     } else if (emp.designation === 'Management') {
       gross = Number(emp.rate || 0);
     } else {
@@ -426,7 +429,33 @@ window.RulesEngine = {
       gross = Math.round((Number(emp.rate || 0) / cycleDays) * days * 100) / 100;
     }
 
-    const autoAdj = emp?.exceptionFlags?.trackLateEarly ? -summary.deductionAmount : 0;
+    const lateEarlyDed = emp?.exceptionFlags?.trackLateEarly ? Number(summary.deductionAmount || 0) : 0;
+    const mealDed = Number(summary.mealDeductionAmount || 0);
+    const autoAdj = Math.round(-(lateEarlyDed + mealDed) * 100) / 100;
+
+    // Short calculation summary for Payroll & Final Salary Sheet Remarks column
+    const remarkParts = [];
+    const hhmm = (m) => window.Fmt ? window.Fmt.minToHHMM(m) : `${Math.floor(Math.abs(m) / 60)}:${String(Math.abs(m) % 60).padStart(2, '0')}`;
+    const usd = (v) => '$' + Math.abs(Number(v || 0)).toFixed(2);
+    if (summary.totalMealDeductMin > 0) {
+      remarkParts.push(`Meal ded -${hhmm(summary.totalMealDeductMin)} (${summary.mealDeductDays}d×${summary.mealDeductMinPerDay}m = -${usd(mealDed)})`);
+    }
+    if (summary.totalLateMin > 0 || summary.totalEarlyMin > 0 || summary.totalExtraMin > 0) {
+      const leBits = [];
+      if (summary.totalLateMin > 0) leBits.push(`Late ${hhmm(summary.totalLateMin)}`);
+      if (summary.totalEarlyMin > 0) leBits.push(`Early ${hhmm(summary.totalEarlyMin)}`);
+      if (summary.totalExtraMin > 0) leBits.push(`Extra +${hhmm(summary.totalExtraMin)}`);
+      if (summary.appliedExemptMin > 0) leBits.push(`Exempt +${hhmm(summary.appliedExemptMin)}`);
+      const netStr = (summary.adjustedMin < 0 ? '-' : (summary.adjustedMin > 0 ? '+' : '')) + hhmm(Math.abs(summary.adjustedMin));
+      const dedStr = lateEarlyDed > 0 ? ` (-${usd(lateEarlyDed)})` : '';
+      remarkParts.push(`${leBits.join(', ')} → Net ${netStr}${dedStr}`);
+    }
+    const lvBits = [];
+    if (summary.ptoMin > 0) lvBits.push(`PTO ${hhmm(summary.ptoMin)}`);
+    if (summary.slMin > 0) lvBits.push(`SL ${hhmm(summary.slMin)}`);
+    if (summary.lwpMin > 0) lvBits.push(`LWP ${hhmm(summary.lwpMin)}`);
+    if (lvBits.length) remarkParts.push(lvBits.join(', '));
+    const calcRemarks = remarkParts.join(' · ');
     const loanInstallment = (loans || [])
       .filter(l => String(l.EmpID) === String(emp.empId) && l.Active !== false && Number(l.Balance) > 0)
       .reduce((acc, l) => acc + Math.min(Number(l.InstallmentPerCycle || 0), Number(l.Balance || 0)), 0);
@@ -496,6 +525,9 @@ window.RulesEngine = {
       cash = payable;
     }
 
-    return { emp, summary, gross, autoAdj, manualAdj, loanDeduct, payable, payroll, check, cash, remarks: override.remarks || '' };
+    return { emp, summary, gross,
+      lateEarlyDeductionAmount: lateEarlyDed,
+      mealDeductionAmount: mealDed,
+      calcRemarks, autoAdj, manualAdj, loanDeduct, payable, payroll, check, cash, remarks: override.remarks || '' };
   }
 };

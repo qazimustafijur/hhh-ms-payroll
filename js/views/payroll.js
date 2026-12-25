@@ -136,6 +136,7 @@ window.Views.payroll = function (container) {
               ${S.th('Payroll', 'payroll', 'payroll', 'num')}
               ${S.th('Check', 'payroll', 'check', 'num')}
               ${S.th('Cash', 'payroll', 'cash', 'num')}
+              <th>Remarks / Calculation</th>
             </tr>
           </thead>
           <tbody>
@@ -155,6 +156,7 @@ window.Views.payroll = function (container) {
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="payroll" value="${l.payroll}" ${!canEditTotals ? 'disabled' : ''} /></td>
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="check" value="${l.check}" ${!canEditTotals ? 'disabled' : ''} /></td>
                 <td class="num"><strong>${f.money(l.cash)}</strong>${neg ? `<div><span class="pill pill-red">Over-split</span></div>` : ''}</td>
+                <td class="tiny muted" style="min-width:170px;max-width:260px;">${f.esc(l.calcRemarks || '')}</td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -293,7 +295,7 @@ window.Views.payroll = function (container) {
       ws.columns = [
         { width: 10 }, { width: 26 }, { width: 9 }, { width: 15 }, { width: 15 },
         { width: 12 }, { width: 13 }, { width: 13 }, { width: 12 }, { width: 13 },
-        { width: 13 }, { width: 13 }, { width: 13 }
+        { width: 13 }, { width: 13 }, { width: 13 }, { width: 38 }
       ];
 
       const thin = { style: 'thin', color: { argb: 'FFB7C9C4' } };
@@ -302,7 +304,7 @@ window.Views.payroll = function (container) {
       const fontBase = (opts = {}) => Object.assign({ name: 'Calibri', size: 10, color: { argb: 'FF1F2D2A' } }, opts);
 
       // Title Banner
-      ws.mergeCells('A1:M1');
+      ws.mergeCells('A1:N1');
       const titleCell = ws.getCell('A1');
       titleCell.value = `${coFull} — Final Salary & Wages Sheet`;
       titleCell.font = fontBase({ size: 15, bold: true, color: { argb: 'FF1F5135' } });
@@ -311,7 +313,7 @@ window.Views.payroll = function (container) {
       ws.getRow(1).height = 28;
 
       // Subtitle Meta Row
-      ws.mergeCells('A2:M2');
+      ws.mergeCells('A2:N2');
       const subCell = ws.getCell('A2');
       subCell.value = `Cycle: ${f.dateWithDay(cyc.startDate)} to ${f.dateWithDay(cyc.endDate)}   |   Pay Date: ${cyc.payDate ? f.dateWithDay(cyc.payDate) : 'TBD'}   |   Status: ${cyc.status}`;
       subCell.font = fontBase({ size: 10, bold: true, color: { argb: 'FF1E7BB8' } });
@@ -322,18 +324,18 @@ window.Views.payroll = function (container) {
       let rIdx = 4;
       const subtotalRows = [];
       const sumCols = ['G', 'H', 'I', 'J', 'K', 'L', 'M'];
-      const headers = ['Emp ID', 'Employee Name', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash'];
+      const headers = ['Emp ID', 'Employee Name', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash', 'Remarks'];
 
       groups.forEach(g => {
         // Group header
-        ws.mergeCells(`A${rIdx}:M${rIdx}`);
+        ws.mergeCells(`A${rIdx}:N${rIdx}`);
         const gh = ws.getCell(`A${rIdx}`);
         gh.value = g.title;
         gh.font = fontBase({ size: 11, bold: true, color: { argb: 'FF155E75' } });
         gh.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9EDF7' } };
         gh.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
         ws.getRow(rIdx).height = 22;
-        for (let c = 1; c <= 13; c++) ws.getCell(rIdx, c).border = borderAll;
+        for (let c = 1; c <= 14; c++) ws.getCell(rIdx, c).border = borderAll;
         rIdx++;
 
         // Column headers
@@ -344,7 +346,7 @@ window.Views.payroll = function (container) {
           cell.font = fontBase({ bold: true });
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFCFEAD9' } };
           cell.border = borderAll;
-          cell.alignment = { horizontal: colNum >= 6 ? 'right' : 'left', vertical: 'middle' };
+          cell.alignment = { horizontal: (colNum >= 6 && colNum <= 13) ? 'right' : 'left', vertical: 'middle', wrapText: colNum === 14 };
         });
         rIdx++;
 
@@ -365,7 +367,8 @@ window.Views.payroll = function (container) {
             { formula: `ROUND(G${rIdx}+H${rIdx}-I${rIdx},2)`, result: r2(l.payable) },
             r2(l.payroll),
             r2(l.check),
-            { formula: `ROUND(J${rIdx}-K${rIdx}-L${rIdx},2)`, result: r2(l.cash) }
+            { formula: `ROUND(J${rIdx}-K${rIdx}-L${rIdx},2)`, result: r2(l.cash) },
+            l.calcRemarks || ''
           ];
           row.height = 19;
           const zebra = idx % 2 === 1 ? 'FFF7FBFA' : 'FFFFFFFF';
@@ -373,8 +376,9 @@ window.Views.payroll = function (container) {
             cell.border = borderAll;
             cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isNeg ? 'FFFEE2E2' : zebra } };
             cell.font = fontBase({ bold: colNum === 2 || colNum === 10 || colNum === 13, color: { argb: (isNeg && colNum === 13) ? 'FFB91C1C' : 'FF1F2D2A' } });
-            cell.alignment = { horizontal: colNum >= 6 ? 'right' : 'left', vertical: 'middle' };
-            if (colNum >= 6) cell.numFmt = moneyFmt;
+            cell.alignment = { horizontal: (colNum >= 6 && colNum <= 13) ? 'right' : 'left', vertical: 'middle', wrapText: colNum === 14 };
+            if (colNum >= 6 && colNum <= 13) cell.numFmt = moneyFmt;
+            if (colNum === 14) cell.font = fontBase({ size: 8.5, color: { argb: 'FF475569' } });
           });
           rIdx++;
         });
@@ -388,13 +392,13 @@ window.Views.payroll = function (container) {
           sr.getCell(col).value = { formula: `SUM(${col}${startRow}:${col}${endRow})`, result: r2(g.sub[keyMap[col]]) };
         });
         sr.height = 20;
-        for (let c = 1; c <= 13; c++) {
+        for (let c = 1; c <= 14; c++) {
           const cell = sr.getCell(c);
           cell.font = fontBase({ bold: true });
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F4EA' } };
           cell.border = { top: thin, left: thin, right: thin, bottom: { style: 'medium', color: { argb: 'FF2E8B57' } } };
-          cell.alignment = { horizontal: c >= 6 ? 'right' : 'left', vertical: 'middle' };
-          if (c >= 7) cell.numFmt = moneyFmt;
+          cell.alignment = { horizontal: (c >= 6 && c <= 13) ? 'right' : 'left', vertical: 'middle' };
+          if (c >= 7 && c <= 13) cell.numFmt = moneyFmt;
         }
         subtotalRows.push(rIdx);
         rIdx += 2;
@@ -409,13 +413,13 @@ window.Views.payroll = function (container) {
         gr.getCell(col).value = { formula: expr || '0', result: r2(grandRes[col]) };
       });
       gr.height = 24;
-      for (let c = 1; c <= 13; c++) {
+      for (let c = 1; c <= 14; c++) {
         const cell = gr.getCell(c);
         cell.font = fontBase({ size: 11, bold: true, color: { argb: 'FF14532D' } });
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB7DFC4' } };
         cell.border = { top: { style: 'medium', color: { argb: 'FF2E8B57' } }, left: thin, right: thin, bottom: { style: 'double', color: { argb: 'FF14532D' } } };
-        cell.alignment = { horizontal: c >= 6 ? 'right' : 'left', vertical: 'middle' };
-        if (c >= 7) cell.numFmt = moneyFmt;
+        cell.alignment = { horizontal: (c >= 6 && c <= 13) ? 'right' : 'left', vertical: 'middle' };
+        if (c >= 7 && c <= 13) cell.numFmt = moneyFmt;
       }
 
       // PaperlessGo Signature Footer
@@ -427,7 +431,7 @@ window.Views.payroll = function (container) {
       const sigSpecs = [
         ['A', 'C', 'Prepared by'],
         ['E', 'H', 'Checked by'],
-        ['J', 'M', 'Approved by']
+        ['J', 'N', 'Approved by']
       ];
       sigSpecs.forEach(([c1, c2, lbl]) => {
         ws.mergeCells(`${c1}${rIdx}:${c2}${rIdx}`);
@@ -456,8 +460,8 @@ window.Views.payroll = function (container) {
     } else if (window.XLSX) {
       const aoa = [
         [`${coFull} — Final Salary & Wages Sheet`],
-        ['Emp ID', 'Employee', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash'],
-        ...rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, r2(l.emp.rate), r2(l.gross), r2(l.manualAdj), r2(l.loanDeduct), r2(l.payable), r2(l.payroll), r2(l.check), r2(l.cash)])
+        ['Emp ID', 'Employee', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash', 'Remarks'],
+        ...rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, r2(l.emp.rate), r2(l.gross), r2(l.manualAdj), r2(l.loanDeduct), r2(l.payable), r2(l.payroll), r2(l.check), r2(l.cash), l.calcRemarks || ''])
       ];
       const ws = window.XLSX.utils.aoa_to_sheet(aoa);
       const wb = window.XLSX.utils.book_new();
@@ -467,8 +471,8 @@ window.Views.payroll = function (container) {
     } else {
       window.PdfExport.downloadCSV(
         filename.replace('.xlsx', '.csv'),
-        ['EmpID', 'Employee', 'Shift', 'Type', 'Hours/Days', 'Rate', 'Gross', 'Adj', 'LoanDed', 'Payable', 'Payroll', 'Check', 'Cash'],
-        rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, l.emp.rate, l.gross, l.manualAdj, l.loanDeduct, l.payable, l.payroll, l.check, l.cash])
+        ['EmpID', 'Employee', 'Shift', 'Type', 'Hours/Days', 'Rate', 'Gross', 'Adj', 'LoanDed', 'Payable', 'Payroll', 'Check', 'Cash', 'Remarks'],
+        rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, l.emp.rate, l.gross, l.manualAdj, l.loanDeduct, l.payable, l.payroll, l.check, l.cash, l.calcRemarks || ''])
       );
       f.toast('Excel libraries offline; exported CSV fallback.');
     }
@@ -515,9 +519,9 @@ window.Views.payroll = function (container) {
       ${groups.map(g => `
         <h2 style="margin-top:14px;">${f.esc(g.title)}</h2>
         <table>
-          <thead><tr><th>Employee</th><th>Type</th><th class="num">Hours / Days</th><th class="num">Rate</th><th class="num">Gross</th><th class="num">Adj.</th><th class="num">Loan Ded.</th><th class="num">Payable</th><th class="num">Payroll</th><th class="num">Check</th><th class="num">Cash</th></tr></thead>
-          <tbody>${g.rows.map(l => `<tr><td><span class="emp-name">${f.esc(l.emp.fullName)}</span> (${f.esc(l.emp.shiftType)})</td><td>${f.esc(l.emp.designation)}</td><td class="num">${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d</td><td class="num">${f.money(l.emp.rate)}</td><td class="num">${f.money(l.gross)}</td><td class="num">${f.money(l.manualAdj)}</td><td class="num">${f.money(l.loanDeduct)}</td><td class="num"><strong>${f.money(l.payable)}</strong></td><td class="num">${f.money(l.payroll)}</td><td class="num">${f.money(l.check)}</td><td class="num"><strong>${f.money(l.cash)}</strong></td></tr>`).join('')}</tbody>
-          <tfoot><tr><th colspan="4">Subtotal</th><th class="num">${f.money(g.sub.gross)}</th><th class="num">${f.money(g.sub.adj)}</th><th class="num">${f.money(g.sub.loan)}</th><th class="num">${f.money(g.sub.payable)}</th><th class="num">${f.money(g.sub.payroll)}</th><th class="num">${f.money(g.sub.check)}</th><th class="num">${f.money(g.sub.cash)}</th></tr></tfoot>
+          <thead><tr><th>Employee</th><th>Type</th><th class="num">Hours / Days</th><th class="num">Rate</th><th class="num">Gross</th><th class="num">Adj.</th><th class="num">Loan Ded.</th><th class="num">Payable</th><th class="num">Payroll</th><th class="num">Check</th><th class="num">Cash</th><th>Remarks</th></tr></thead>
+          <tbody>${g.rows.map(l => `<tr><td><span class="emp-name">${f.esc(l.emp.fullName)}</span> (${f.esc(l.emp.shiftType)})</td><td>${f.esc(l.emp.designation)}</td><td class="num">${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d</td><td class="num">${f.money(l.emp.rate)}</td><td class="num">${f.money(l.gross)}</td><td class="num">${f.money(l.manualAdj)}</td><td class="num">${f.money(l.loanDeduct)}</td><td class="num"><strong>${f.money(l.payable)}</strong></td><td class="num">${f.money(l.payroll)}</td><td class="num">${f.money(l.check)}</td><td class="num"><strong>${f.money(l.cash)}</strong></td><td style="font-size:10px;color:#475569;">${f.esc(l.calcRemarks || '')}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><th colspan="4">Subtotal</th><th class="num">${f.money(g.sub.gross)}</th><th class="num">${f.money(g.sub.adj)}</th><th class="num">${f.money(g.sub.loan)}</th><th class="num">${f.money(g.sub.payable)}</th><th class="num">${f.money(g.sub.payroll)}</th><th class="num">${f.money(g.sub.check)}</th><th class="num">${f.money(g.sub.cash)}</th><th></th></tr></tfoot>
         </table>`).join('')}
       <div class="calc-box" style="margin-top:16px;">
         <div class="calc-row"><span><strong>Grand Total Gross</strong></span><strong>${f.money(totals.gross)}</strong></div>
