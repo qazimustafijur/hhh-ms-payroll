@@ -171,7 +171,7 @@ window.Views.timesheet = function (container) {
                     <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockIn" value="${f.esc(f.roundTimeHHMM(t.clockIn || ''))}" /></td>
                     <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" /></td>
                     <td>${f.esc(c.status)}</td>
-                    <td class="num">${canUnlockDay ? `<input type="text" inputmode="numeric" class="input input-sm" style="width:56px;text-align:center;font-weight:700;${c.isTotalOverride ? 'border-color:var(--sky);background:var(--sky-soft);color:var(--sky);' : ''}" title="${c.isTotalOverride ? 'Manual Total override (clear to reset to auto)' : 'Approver/Admin: enter HH:MM to override total'}" data-tc-total="${i}" value="${f.minToHHMM(c.totalMin)}" placeholder="00:00" />` : `<strong>${f.minToHHMM(c.totalMin)}</strong>${c.isTotalOverride ? `<span class="tiny" style="color:var(--sky);" title="Manual override by Approver/Admin">*</span>` : ''}`}</td>
+                    <td class="num"><strong>${f.minToHHMM(c.totalMin)}</strong></td>
                     <td class="num">${c.lateMin ? f.minToHHMM(c.lateMin) : '-'}</td>
                     <td class="num">${c.earlyMin ? f.minToHHMM(c.earlyMin) : '-'}</td>
                     <td class="num">${c.extraMin ? f.minToHHMM(c.extraMin) : '-'}</td>
@@ -335,7 +335,7 @@ window.Views.timesheet = function (container) {
                         ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
                       </select>
                     </td>
-                    <td class="num"><strong>${f.minToHHMM(c.totalMin)}</strong></td>
+                    <td class="num">${canUnlockDay ? `<input type="text" inputmode="numeric" class="input input-sm" style="width:56px;text-align:center;font-weight:700;${c.isTotalOverride ? 'border-color:var(--sky);background:var(--sky-soft);color:var(--sky);' : ''}" title="${c.isTotalOverride ? 'Manual Total override (clear to reset to auto)' : 'Approver/Admin: enter HH:MM to override total'}" data-tc-total="${i}" value="${f.minToHHMM(c.totalMin)}" placeholder="00:00" />` : `<strong>${f.minToHHMM(c.totalMin)}</strong>${c.isTotalOverride ? `<span class="tiny" style="color:var(--sky);" title="Manual override by Approver/Admin">*</span>` : ''}`}</td>
                     <td class="num">${c.lateMin ? `<span class="pill pill-red">${f.minToHHMM(c.lateMin)}</span>` : '-'}</td>
                     <td class="num">${c.earlyMin ? `<span class="pill pill-amber">${f.minToHHMM(c.earlyMin)}</span>` : '-'}</td>
                     <td class="num">${c.extraMin ? `<span class="pill pill-green">${f.minToHHMM(c.extraMin)}</span>` : '-'}</td>
