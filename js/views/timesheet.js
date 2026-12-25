@@ -26,7 +26,10 @@ window.Views.timesheet = function (container) {
     : 'Submitted to Checker (Maker is view-only)';
   const rows = cyc.timecards || [];
 
-  window._tsFilter = window._tsFilter || { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', date: '', issuesOnly: false };
+  window._tsFilter = window._tsFilter || { q: '', empIds: new Set(), shift: 'ALL', status: 'ALL', designation: 'ALL', groupBy: 'NONE', date: '', issuesOnly: false };
+  if (!window._tsFilter.designation) window._tsFilter.designation = 'ALL';
+  if (!window._tsFilter.groupBy) window._tsFilter.groupBy = 'NONE';
+  window._tsCollapsedGroups = window._tsCollapsedGroups instanceof Set ? window._tsCollapsedGroups : new Set();
   const tf = window._tsFilter;
   if (!(tf.empIds instanceof Set)) tf.empIds = new Set();
 
@@ -45,17 +48,23 @@ window.Views.timesheet = function (container) {
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   })();
   const empFilterLabel = tf.empIds.size === 0 ? 'All Employees' : `${tf.empIds.size} Selected`;
+  const getDesig = (emp) => String(emp?.designation || emp?.payType || 'Unassigned').trim() || 'Unassigned';
+  const desigOptions = [...new Set(
+    st.employees.filter(e => e.company === cyc.company).map(getDesig)
+      .concat(rows.map(t => getDesig(st.employees.find(e => e.empId === String(t.empId)))))
+  )].sort((a, b) => a.localeCompare(b));
 
   const rawEntries = rows.map((t, i) => {
     const emp = st.employees.find(e => e.empId === String(t.empId));
     const c = window.RulesEngine.computeRow(t, emp, st.rules);
     return { t, i, emp, c };
-  }).filter(({ t, c }) => {
+  }).filter(({ t, emp, c }) => {
     if (tf.q) {
       const q = tf.q.toLowerCase();
       if (!String(t.fullName || '').toLowerCase().includes(q) && !String(t.empId || '').toLowerCase().includes(q)) return false;
     }
     if (tf.empIds.size > 0 && !tf.empIds.has(String(t.empId))) return false;
+    if (tf.designation !== 'ALL' && getDesig(emp) !== tf.designation) return false;
     if (tf.shift !== 'ALL' && String(t.shiftType || 'Day') !== tf.shift) return false;
     if (tf.status !== 'ALL' && c.status !== tf.status) return false;
     if (tf.date && t.date !== tf.date) return false;
@@ -223,9 +232,21 @@ window.Views.timesheet = function (container) {
             <option value="Day" ${tf.shift === 'Day' ? 'selected' : ''}>Day</option>
             <option value="Night" ${tf.shift === 'Night' ? 'selected' : ''}>Night</option>
           </select>
+          <select id="tsFilterDesig" class="input input-sm" title="Filter by Designation / Type">
+            <option value="ALL" ${tf.designation === 'ALL' ? 'selected' : ''}>All Types</option>
+            ${desigOptions.map(d => `<option value="${f.esc(d)}" ${tf.designation === d ? 'selected' : ''}>${f.esc(d)}</option>`).join('')}
+          </select>
           <select id="tsFilterStatus" class="input input-sm">
             <option value="ALL" ${tf.status === 'ALL' ? 'selected' : ''}>All Status</option>
             ${['Present', 'Absent', 'In Punch Miss', 'Out Punch Miss', 'PTO', 'SL', 'LWP', 'OFF'].map(s => `<option value="${s}" ${tf.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+          <select id="tsGroupBy" class="input input-sm" title="Group rows (like Google Sheets)">
+            <option value="NONE" ${tf.groupBy === 'NONE' ? 'selected' : ''}>Group: None</option>
+            <option value="emp" ${tf.groupBy === 'emp' ? 'selected' : ''}>Group: Employee</option>
+            <option value="desig" ${tf.groupBy === 'desig' ? 'selected' : ''}>Group: Designation / Type</option>
+            <option value="date" ${tf.groupBy === 'date' ? 'selected' : ''}>Group: Date</option>
+            <option value="shift" ${tf.groupBy === 'shift' ? 'selected' : ''}>Group: Shift</option>
+            <option value="status" ${tf.groupBy === 'status' ? 'selected' : ''}>Group: Status</option>
           </select>
           <input id="tsFilterDate" type="date" class="input input-sm" value="${f.esc(tf.date)}" />
           <label class="row gap-xs tiny" style="background:var(--sky-soft);padding:4px 8px;border-radius:6px;border:1px solid var(--sky-border);cursor:pointer;">
@@ -278,7 +299,8 @@ window.Views.timesheet = function (container) {
           </thead>
           <tbody>
             ${filteredEntries.length === 0 ? `<tr><td colspan="${locked ? 15 : 16}" class="muted">${rows.length ? 'No rows match the current filter.' : 'No approved timecard rows yet. Import a daily CSV to preview and submit for approval, or add rows manually.'}</td></tr>` :
-              filteredEntries.map(({ t, i, c }) => {
+              (() => {
+                const renderRow = ({ t, i, c }) => {
                 const rowEmp = st.employees.find(e => String(e.empId) === String(t.empId));
                 const maxLeaveStr = f.minToHHMM(window.RulesEngine.getMaxDailyLeaveMin(t.date, rowEmp, st.rules));
                 return `
@@ -312,7 +334,50 @@ window.Views.timesheet = function (container) {
                       ${!locked ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}
                     </td>
                   </tr>`;
-              }).join('')}
+                };
+                if (tf.groupBy === 'NONE') return filteredEntries.map(renderRow).join('');
+                const keyFn = ({ t, emp, c }) => {
+                  if (tf.groupBy === 'emp') return `${t.fullName || t.empId} (${t.empId})`;
+                  if (tf.groupBy === 'desig') return getDesig(emp);
+                  if (tf.groupBy === 'date') return t.date ? f.dateWithDay(t.date) : 'No Date';
+                  if (tf.groupBy === 'shift') return `${t.shiftType || 'Day'} Shift`;
+                  if (tf.groupBy === 'status') return c.status || 'Present';
+                  return 'All';
+                };
+                const groups = new Map();
+                filteredEntries.forEach(item => {
+                  const k = keyFn(item);
+                  if (!groups.has(k)) groups.set(k, []);
+                  groups.get(k).push(item);
+                });
+                const collapsed = window._tsCollapsedGroups;
+                const leadSpan = locked ? 6 : 7;
+                return [...groups.entries()].map(([gKey, items]) => {
+                  const isCol = collapsed.has(gKey);
+                  const sumTot = items.reduce((s, x) => s + Number(x.c.totalMin || 0), 0);
+                  const sumLate = items.reduce((s, x) => s + Number(x.c.lateMin || 0), 0);
+                  const sumEarly = items.reduce((s, x) => s + Number(x.c.earlyMin || 0), 0);
+                  const sumExtra = items.reduce((s, x) => s + Number(x.c.extraMin || 0), 0);
+                  const sumPto = items.reduce((s, x) => s + Number(x.t.ptoMin || 0), 0);
+                  const sumSl = items.reduce((s, x) => s + Number(x.t.slMin || 0), 0);
+                  const sumLwp = items.reduce((s, x) => s + Number(x.t.lwpMin || 0), 0);
+                  const header = `<tr data-ts-grp="${f.esc(gKey)}" style="background:#e6f3fb;cursor:pointer;font-weight:700;">
+                    <td colspan="${leadSpan}" style="padding:6px 8px;border-top:2px solid #b4d8ef;color:#1e7bb8;">
+                      <span style="display:inline-block;width:14px;">${isCol ? '▸' : '▾'}</span>
+                      ${f.esc(gKey)} <span class="tiny muted" style="font-weight:500;">(${items.length} row${items.length === 1 ? '' : 's'})</span>
+                    </td>
+                    <td class="num" style="border-top:2px solid #b4d8ef;">${f.minToHHMM(sumTot)}</td>
+                    <td class="num" style="border-top:2px solid #b4d8ef;">${sumLate ? f.minToHHMM(sumLate) : '-'}</td>
+                    <td class="num" style="border-top:2px solid #b4d8ef;">${sumEarly ? f.minToHHMM(sumEarly) : '-'}</td>
+                    <td class="num" style="border-top:2px solid #b4d8ef;">${sumExtra ? f.minToHHMM(sumExtra) : '-'}</td>
+                    <td class="num" style="border-top:2px solid #b4d8ef;">${sumPto ? f.minToHHMM(sumPto) : '-'}</td>
+                    <td class="num" style="border-top:2px solid #b4d8ef;">${sumSl ? f.minToHHMM(sumSl) : '-'}</td>
+                    <td class="num" style="border-top:2px solid #b4d8ef;">${sumLwp ? f.minToHHMM(sumLwp) : '-'}</td>
+                    <td colspan="2" style="border-top:2px solid #b4d8ef;"></td>
+                  </tr>`;
+                  return header + (isCol ? '' : items.map(renderRow).join(''));
+                }).join('');
+              })()}
           </tbody>
         </table>
       </div>
@@ -618,6 +683,16 @@ window.Views.timesheet = function (container) {
     window.Views.timesheet(container);
   });
   document.getElementById('tsFilterQ')?.addEventListener('change', e => { tf.q = e.target.value.trim(); window.Views.timesheet(container); });
+  document.getElementById('tsFilterDesig')?.addEventListener('change', e => { tf.designation = e.target.value; window.Views.timesheet(container); });
+  document.getElementById('tsGroupBy')?.addEventListener('change', e => { tf.groupBy = e.target.value; window._tsCollapsedGroups.clear(); window.Views.timesheet(container); });
+  document.querySelectorAll('[data-ts-grp]').forEach(tr => {
+    tr.addEventListener('click', () => {
+      const k = tr.dataset.tsGrp;
+      if (window._tsCollapsedGroups.has(k)) window._tsCollapsedGroups.delete(k);
+      else window._tsCollapsedGroups.add(k);
+      window.Views.timesheet(container);
+    });
+  });
   document.getElementById('tsFilterShift')?.addEventListener('change', e => { tf.shift = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterStatus')?.addEventListener('change', e => { tf.status = e.target.value; window.Views.timesheet(container); });
   document.getElementById('tsFilterDate')?.addEventListener('change', e => { tf.date = e.target.value; window.Views.timesheet(container); });
