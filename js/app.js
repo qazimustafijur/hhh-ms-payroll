@@ -108,7 +108,22 @@ window.App = {
     const cyc = window.AppState.activeCycle;
     if (!cyc) return;
     try {
-      const res = await window.API.call('saveCycle', cyc);
+      const st = window.AppState;
+      const emps = (st.employees || []).filter(e => e.company === cyc.company);
+      const loans = (st.loans || []).filter(l => l.Company === cyc.company);
+      const ovs = cyc.payrollOverrides || {};
+      const lines = emps.map(e => window.RulesEngine.computePayrollLine(e, cyc.timecards || [], st.rules, loans, ovs[e.empId] || {}));
+      const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+      const totals = lines.reduce((acc, l) => ({
+        gross: r2(acc.gross + l.gross),
+        adj: r2(acc.adj + (l.manualAdj - l.loanDeduct)),
+        payable: r2(acc.payable + l.payable),
+        payroll: r2(acc.payroll + l.payroll),
+        check: r2(acc.check + l.check),
+        cash: r2(acc.cash + l.cash)
+      }), { gross: 0, adj: 0, payable: 0, payroll: 0, check: 0, cash: 0 });
+      cyc.totals = totals;
+      const res = await window.API.call('saveCycle', Object.assign({}, cyc, { totals }));
       await this.refreshBootstrap();
       if (!silent) {
         if (res && res.status === 'PENDING_APPROVAL') {

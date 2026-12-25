@@ -316,60 +316,94 @@ window.Views.approvals = function (container) {
     });
   });
 
-  // Details Modal for CYCLE_EDIT (Checker post-pass edits)
+  // Details Modal for CYCLE_EDIT (Checker post-pass edits — highlighted Old -> New diff)
   document.querySelectorAll('[data-diff-cycle]').forEach(btn => {
     btn.addEventListener('click', () => {
       const req = st.pendingChanges.find(x => x.requestId === btn.dataset.diffCycle);
       if (!req) return;
+      const diff = req.newData?.diff || null;
       const tcs = req.newData?.timecards || [];
-      const ovs = req.newData?.payrollOverrides || {};
-      const tot = req.newData?.summary?.totals || {};
-      const ovEntries = Object.entries(ovs);
-      const body = `
-        <div class="tiny mb-sm"><strong>Cycle:</strong> ${f.esc(req.newData?.cycleId || req.targetId)}</div>
-        ${(() => {
-          const cycMatch = st.activeCycle && st.activeCycle.cycleId === (req.newData?.cycleId || req.targetId) ? st.activeCycle : null;
-          const oldTot = (cycMatch && cycMatch.totals) || req.oldData?.totals || null;
-          const metrics = [
-            ['Timecard Rows', (req.oldData?.rowCount ?? (cycMatch?.timecards?.length ?? '—')), tcs.length],
-            ['Gross Salary', oldTot ? f.money(oldTot.gross) : '—', f.money(tot.gross || 0)],
-            ['Net Payable', oldTot ? f.money(oldTot.payable) : '—', f.money(tot.payable || 0)],
-            ['Payroll Split', oldTot ? f.money(oldTot.payroll) : '—', f.money(tot.payroll || 0)],
-            ['Check Split', oldTot ? f.money(oldTot.check) : '—', f.money(tot.check || 0)],
-            ['Cash Split', oldTot ? f.money(oldTot.cash) : '—', f.money(tot.cash || 0)]
-          ];
-          return `
-            <div class="table-wrap mb-sm">
-              <table>
-                <thead><tr><th>Metric</th><th>Previous Value</th><th>New Value</th></tr></thead>
-                <tbody>
-                  ${metrics.map(([lbl, ov, nv]) => {
-                    const chg = String(ov) !== String(nv);
-                    return `<tr>
-                      <td><strong>${lbl}</strong></td>
-                      <td style="${chg ? 'background:var(--red-soft);color:var(--red);text-decoration:line-through;font-weight:600;' : 'color:var(--muted);'}">${f.esc(ov)}</td>
-                      <td style="${chg ? 'background:var(--green-soft);color:var(--green);font-weight:700;' : ''}">${f.esc(nv)}</td>
-                    </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>`;
-        })()}
-        ${ovEntries.length ? `
-          <h4 style="margin:8px 0 4px;">Payroll Overrides (${ovEntries.length})</h4>
-          <div class="table-wrap mb-sm" style="max-height:160px;overflow:auto;">
-            <table>
-              <thead><tr><th>Emp ID</th><th>Adj.</th><th>Loan Ded.</th><th>Payroll</th><th>Check</th></tr></thead>
-              <tbody>${ovEntries.map(([id, o]) => `<tr><td>${f.esc(id)}</td><td>${o.adjustment ?? '—'}</td><td>${o.loanDeduct ?? '—'}</td><td>${o.payroll ?? '—'}</td><td>${o.check ?? '—'}</td></tr>`).join('')}</tbody>
-            </table>
-          </div>` : ''}
-        <h4 style="margin:8px 0 4px;">Timecard Snapshot (${tcs.length} rows)</h4>
-        <div class="table-wrap" style="max-height:240px;overflow:auto;">
+      const rowCountNew = req.newData?.rowCount ?? req.newData?.summary?.rowCount ?? tcs.length;
+      const tot = req.newData?.totals || req.newData?.summary?.totals || null;
+      const oldTot = req.oldData?.totals || null;
+      const metrics = [
+        ['Timecard Rows', req.oldData?.rowCount ?? '—', rowCountNew],
+        ['Gross Salary', oldTot ? f.money(oldTot.gross) : '—', tot ? f.money(tot.gross) : '—'],
+        ['Net Payable', oldTot ? f.money(oldTot.payable) : '—', tot ? f.money(tot.payable) : '—'],
+        ['Payroll Split', oldTot ? f.money(oldTot.payroll) : '—', tot ? f.money(tot.payroll) : '—'],
+        ['Check Split', oldTot ? f.money(oldTot.check) : '—', tot ? f.money(tot.check) : '—'],
+        ['Cash Split', oldTot ? f.money(oldTot.cash) : '—', tot ? f.money(tot.cash) : '—']
+      ];
+      const fieldLbl = (k) => ({ shiftType: 'Shift', clockIn: 'Clock In', clockOut: 'Clock Out', status: 'Status', ptoMin: 'PTO', slMin: 'SL', lwpMin: 'LWP', remarks: 'Remarks', adjustment: 'Adj.', loanDeduct: 'Loan Ded.', payroll: 'Payroll', check: 'Check' }[k] || k);
+      const fmtVal = (k, v) => {
+        if (v === '' || v === null || v === undefined) return '—';
+        if (k === 'ptoMin' || k === 'slMin' || k === 'lwpMin') return f.minToHHMM(Number(v || 0));
+        if (k === 'clockIn' || k === 'clockOut') return f.roundTimeHHMM(v);
+        return String(v);
+      };
+
+      const changedRowsHtml = diff && diff.changedRows?.length ? `
+        <h4 style="margin:10px 0 4px;">Changed Timecard Rows (${diff.changedRows.length})</h4>
+        <div class="table-wrap mb-sm" style="max-height:220px;overflow:auto;">
+          <table>
+            <thead><tr><th>Employee</th><th>Date</th><th>Field Changes (Previous &rarr; New)</th></tr></thead>
+            <tbody>
+              ${diff.changedRows.map(r => `<tr>
+                <td><strong>${f.esc(r.fullName || r.empId)}</strong><div class="tiny muted">${f.esc(r.empId)}</div></td>
+                <td>${f.esc(f.dateWithDay(r.date))}</td>
+                <td>${r.changes.map(c => `<div class="tiny" style="margin:2px 0;"><strong>${f.esc(fieldLbl(c.field))}:</strong> <span style="background:var(--red-soft);color:var(--red);padding:1px 5px;border-radius:4px;text-decoration:line-through;font-weight:600;">${f.esc(fmtVal(c.field, c.oldVal))}</span> &rarr; <span style="background:var(--green-soft);color:var(--green);padding:1px 5px;border-radius:4px;font-weight:700;">${f.esc(fmtVal(c.field, c.newVal))}</span></div>`).join('')}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : '';
+
+      const addedHtml = diff && diff.addedRows?.length ? `
+        <h4 style="margin:10px 0 4px;color:var(--green);">Added Rows (${diff.addedRows.length})</h4>
+        <div class="table-wrap mb-sm" style="max-height:160px;overflow:auto;">
           <table>
             <thead><tr><th>Emp</th><th>Date</th><th>Shift</th><th>In</th><th>Out</th><th>Status</th></tr></thead>
-            <tbody>${tcs.slice(0, 100).map(r => `<tr><td>${f.esc(r.fullName || r.empId)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.shiftType)}</td><td>${f.esc(f.roundTimeHHMM(r.clockIn || ''))}</td><td>${f.esc(f.roundTimeHHMM(r.clockOut || ''))}</td><td>${f.esc(r.status)}</td></tr>`).join('')}</tbody>
+            <tbody>${diff.addedRows.map(r => `<tr style="background:var(--green-soft);"><td>${f.esc(r.fullName || r.empId)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.shiftType)}</td><td>${f.esc(f.roundTimeHHMM(r.clockIn || ''))}</td><td>${f.esc(f.roundTimeHHMM(r.clockOut || ''))}</td><td>${f.esc(r.status)}</td></tr>`).join('')}</tbody>
           </table>
-        </div>`;
+        </div>` : '';
+
+      const removedHtml = diff && diff.removedRows?.length ? `
+        <h4 style="margin:10px 0 4px;color:var(--red);">Removed Rows (${diff.removedRows.length})</h4>
+        <div class="table-wrap mb-sm" style="max-height:160px;overflow:auto;">
+          <table>
+            <thead><tr><th>Emp</th><th>Date</th><th>Shift</th><th>In</th><th>Out</th><th>Status</th></tr></thead>
+            <tbody>${diff.removedRows.map(r => `<tr style="background:var(--red-soft);text-decoration:line-through;"><td>${f.esc(r.fullName || r.empId)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.shiftType)}</td><td>${f.esc(f.roundTimeHHMM(r.clockIn || ''))}</td><td>${f.esc(f.roundTimeHHMM(r.clockOut || ''))}</td><td>${f.esc(r.status)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>` : '';
+
+      const ovHtml = diff && diff.changedOverrides?.length ? `
+        <h4 style="margin:10px 0 4px;">Changed Payroll Splits / Overrides (${diff.changedOverrides.length})</h4>
+        <div class="table-wrap mb-sm" style="max-height:160px;overflow:auto;">
+          <table>
+            <thead><tr><th>Emp ID</th><th>Changes (Previous &rarr; New)</th></tr></thead>
+            <tbody>${diff.changedOverrides.map(o => `<tr><td><strong>${f.esc(o.empId)}</strong></td><td>${o.changes.map(c => `<div class="tiny"><strong>${f.esc(fieldLbl(c.field))}:</strong> <span style="background:var(--red-soft);color:var(--red);padding:1px 5px;border-radius:4px;text-decoration:line-through;">${f.esc(c.oldVal || '—')}</span> &rarr; <span style="background:var(--green-soft);color:var(--green);padding:1px 5px;border-radius:4px;font-weight:700;">${f.esc(c.newVal || '—')}</span></div>`).join('')}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>` : '';
+
+      const body = `
+        <div class="tiny mb-sm"><strong>Cycle:</strong> ${f.esc(req.newData?.cycleId || req.targetId)}</div>
+        <div class="table-wrap mb-sm">
+          <table>
+            <thead><tr><th>Metric</th><th>Previous Value</th><th>New Value</th></tr></thead>
+            <tbody>
+              ${metrics.map(([lbl, ov, nv]) => {
+                const chg = String(ov) !== String(nv);
+                return `<tr>
+                  <td><strong>${f.esc(lbl)}</strong></td>
+                  <td style="${chg ? 'background:var(--red-soft);color:var(--red);text-decoration:line-through;font-weight:600;' : 'color:var(--muted);'}">${f.esc(String(ov))}</td>
+                  <td style="${chg ? 'background:var(--green-soft);color:var(--green);font-weight:700;' : ''}">${f.esc(String(nv))}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        ${changedRowsHtml}${addedHtml}${removedHtml}${ovHtml}
+        ${(!diff && tcs.length === 0) ? `<div class="warn-banner">This older request exceeded Google Sheets' 50,000-character cell limit before compact diffing was added. <strong>Reject</strong> it and re-save after deploying the updated backend.</div>` : ''}
+        ${(!changedRowsHtml && !addedHtml && !removedHtml && !ovHtml && diff) ? `<div class="tiny muted">No row-level or payroll-split differences detected.</div>` : ''}`;
       window.App.openModal(`Cycle Edit Details — ${req.requestId}`, body, [
         { label: 'Close', cls: 'btn-soft', onClick: () => window.App.closeModal() }
       ]);
