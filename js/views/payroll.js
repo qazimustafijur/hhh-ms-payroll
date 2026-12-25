@@ -96,6 +96,7 @@ window.Views.payroll = function (container) {
           ${canReturn ? `<button id="returnBtn" class="btn btn-danger btn-sm">Return to Draft</button>` : ''}
           ${canSubmit ? `<button id="submitCycleBtn" class="btn btn-primary btn-sm">Submit to Checker</button>` : ''}
           ${canCheck ? `<button id="markCheckedBtn" class="btn btn-sky btn-sm">Mark Checked</button>` : ''}
+          ${canEditTotals ? `<button id="autoLeaveAdjBtn" class="btn btn-sky btn-sm" title="Calculate Extra Hrs vs Late/Early/Exempt vs Leave before finalizing">Auto-Adjust Leave &amp; Extra Hrs</button>` : ''}
           ${canApprove ? `<button id="approveCycleBtn" class="btn btn-primary btn-sm" ${overSplits.length > 0 ? 'title="Fix negative Cash over-splits first"' : ''}>Approve &amp; Lock</button>` : ''}
           <button id="exportSalaryXlsxBtn" class="btn btn-primary btn-sm">Export Excel (.xlsx)</button>
           <button id="finalSalaryPdfBtn" class="btn btn-sky btn-sm">Final Salary Sheet (PDF)</button>
@@ -540,5 +541,122 @@ window.Views.payroll = function (container) {
       ['EmpID', 'Employee', 'Company', 'Shift', 'Designation', 'Gross', 'Adjustment', 'LoanDeduct', 'Payable', 'Payroll', 'Check', 'Cash'],
       rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.company, l.emp.shiftType, l.emp.designation, l.gross, l.manualAdj, l.loanDeduct, l.payable, l.payroll, l.check, l.cash])
     );
+  });
+
+  document.getElementById('autoLeaveAdjBtn')?.addEventListener('click', () => {
+    const items = window.RulesEngine.computeCycleEndLeaveAdjustments(cyc, st.employees, st.rules, st.leaveLedger);
+    if (!items.length) {
+      f.toast('No end-of-cycle leave/extra-hour adjustments needed for this cycle.');
+      return;
+    }
+    const existing = document.getElementById('autoLeaveAdjModal');
+    if (existing) existing.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'autoLeaveAdjModal';
+    overlay.className = 'modal-backdrop';
+    overlay.innerHTML = `
+      <div class="modal" style="max-width:960px;width:96%;">
+        <div class="row between mb-sm">
+          <div>
+            <h3 style="margin:0;">End-of-Cycle Auto-Adjustment Preview (${f.esc(cyc.cycleId)})</h3>
+            <div class="tiny muted">Formula: <strong>Extra Hrs &minus; Late &minus; Early + Exempt Waiver</strong>. Positive extra hours reduce applied leave first (<code>LWP &rarr; PTO &rarr; SL</code>). Shortfalls draw from remaining balance (<code>PTO &rarr; SL &rarr; LWP</code>).</div>
+          </div>
+          <button class="btn btn-soft btn-sm" id="autoAdjCloseBtn">&times;</button>
+        </div>
+        <div class="table-wrap" style="max-height:58vh;overflow:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th class="num">Extra</th>
+                <th class="num">Late+Early</th>
+                <th class="num">Exempt</th>
+                <th class="num">Net</th>
+                <th class="num">Before (PTO / SL / LWP)</th>
+                <th class="num">After (PTO / SL / LWP)</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map(it => {
+                const netPill = it.netAdjMin >= 0
+                  ? `<span class="pill pill-green">${f.minToHHMM(it.netAdjMin, true)}</span>`
+                  : `<span class="pill pill-red">${f.minToHHMM(it.netAdjMin, true)}</span>`;
+                const actPill = it.actionType === 'OFFSET_LEAVE'
+                  ? `<span class="pill pill-green">${f.esc(it.deltaDesc)}</span>`
+                  : `<span class="pill pill-amber">${f.esc(it.deltaDesc)}</span>`;
+                return `<tr>
+                  <td><strong>${f.esc(it.fullName)}</strong><div class="tiny muted">${f.esc(it.empId)}</div></td>
+                  <td class="num">${f.minToHHMM(it.extraMin)}</td>
+                  <td class="num">${f.minToHHMM(it.lateMin + it.earlyMin)}</td>
+                  <td class="num">${f.minToHHMM(it.exemptMin)}</td>
+                  <td class="num">${netPill}</td>
+                  <td class="num">${f.minToHHMM(it.beforePto)} / ${f.minToHHMM(it.beforeSl)} / ${f.minToHHMM(it.beforeLwp)}</td>
+                  <td class="num"><strong>${f.minToHHMM(it.afterPto)} / ${f.minToHHMM(it.afterSl)} / ${f.minToHHMM(it.afterLwp)}</strong></td>
+                  <td>${actPill}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="row between mt-sm">
+          <span class="tiny muted">${items.length} employee(s) affected. Supports 1-click Undo after applying.</span>
+          <div class="row gap-xs">
+            <button class="btn btn-soft btn-sm" id="autoAdjCancelBtn">Cancel</button>
+            <button class="btn btn-primary btn-sm" id="autoAdjConfirmBtn">Confirm &amp; Apply Adjustments</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    document.getElementById('autoAdjCloseBtn').onclick = close;
+    document.getElementById('autoAdjCancelBtn').onclick = close;
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+    document.getElementById('autoAdjConfirmBtn').onclick = () => {
+      U.push(cyc);
+      // Clear any previous auto-adj marker rows first so re-running stays clean
+      cyc.timecards = (cyc.timecards || []).filter(t => !String(t.remarks || '').startsWith('[AUTO-ADJ]'));
+
+      items.forEach(it => {
+        if (it.actionType === 'OFFSET_LEAVE') {
+          let rem = it.offsetMin;
+          const rows = cyc.timecards.filter(t => String(t.empId) === it.empId);
+          // Reduce LWP first, then PTO, then SL across existing rows
+          for (const key of ['lwpMin', 'ptoMin', 'slMin']) {
+            for (const row of rows) {
+              if (rem <= 0) break;
+              const cur = Number(row[key] || 0);
+              if (cur <= 0) continue;
+              const take = Math.min(cur, rem);
+              row[key] = cur - take;
+              rem -= take;
+              const tag = `[Extra hrs offset -${f.minToHHMM(take)} ${key.replace('Min', '').toUpperCase()}]`;
+              row.remarks = row.remarks ? `${row.remarks} ${tag}` : tag;
+            }
+          }
+        } else if (it.actionType === 'COVER_SHORTFALL') {
+          cyc.timecards.push({
+            empId: it.empId,
+            fullName: it.fullName,
+            company: it.company,
+            date: cyc.endDate,
+            shiftType: 'Day',
+            clockIn: '',
+            clockOut: '',
+            status: it.addPto > 0 ? 'PTO' : (it.addSl > 0 ? 'SL' : 'LWP'),
+            ptoMin: it.addPto,
+            slMin: it.addSl,
+            lwpMin: it.addLwp,
+            remarks: `[AUTO-ADJ] ${it.deltaDesc}`
+          });
+        }
+      });
+
+      close();
+      f.toast(`Applied auto-adjustments for ${items.length} employee(s). Review and click Save Splits or Approve & Lock.`);
+      window.Views.payroll(container);
+    };
   });
 };

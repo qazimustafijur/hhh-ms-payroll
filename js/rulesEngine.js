@@ -161,6 +161,105 @@ window.RulesEngine = {
   },
 
   /**
+   * Computes end-of-cycle automatic leave adjustments (preview only; nothing mutated).
+   * - If adjustedMin > 0 (net extra hrs) AND employee has applied leave:
+   *     reduce applied leave FIRST in order LWP -> PTO -> SL.
+   * - If adjustedMin < 0 (late + early > extra + exempt waiver):
+   *     cover shortfall from remaining leave balance in order PTO -> SL -> LWP.
+   */
+  computeCycleEndLeaveAdjustments(activeCycle, employees, rules, leaveLedger) {
+    if (!activeCycle) return [];
+    const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
+    const company = activeCycle.company;
+    const tc = Array.isArray(activeCycle.timecards) ? activeCycle.timecards : [];
+    const results = [];
+
+    (employees || []).forEach(emp => {
+      if (company && emp.company !== company) return;
+      const empIdStr = String(emp.empId);
+      const empRows = tc.filter(t => String(t.empId) === empIdStr && !String(t.remarks || '').startsWith('[AUTO-ADJ]'));
+      if (!empRows.length) return;
+
+      const sum = this.computeExecutiveSummary(empRows, emp, r);
+      const beforePto = empRows.reduce((s, row) => s + Number(row.ptoMin || 0), 0);
+      const beforeSl = empRows.reduce((s, row) => s + Number(row.slMin || 0), 0);
+      const beforeLwp = empRows.reduce((s, row) => s + Number(row.lwpMin || 0), 0);
+      const beforeTotalLeave = beforePto + beforeSl + beforeLwp;
+
+      const netAdjMin = sum.adjustedMin; // totalExtra - totalLate - totalEarly + appliedExempt
+
+      let afterPto = beforePto;
+      let afterSl = beforeSl;
+      let afterLwp = beforeLwp;
+      let actionType = '';
+      let deltaDesc = '';
+      let offsetMin = 0;
+      let addPto = 0, addSl = 0, addLwp = 0;
+
+      if (netAdjMin > 0 && beforeTotalLeave > 0) {
+        // Extra hours offset applied leave FIRST: LWP -> PTO -> SL
+        let credit = netAdjMin;
+        const cutLwp = Math.min(credit, afterLwp);
+        afterLwp -= cutLwp; credit -= cutLwp;
+        const cutPto = Math.min(credit, afterPto);
+        afterPto -= cutPto; credit -= cutPto;
+        const cutSl = Math.min(credit, afterSl);
+        afterSl -= cutSl; credit -= cutSl;
+        offsetMin = cutLwp + cutPto + cutSl;
+        if (offsetMin <= 0) return;
+
+        actionType = 'OFFSET_LEAVE';
+        const parts = [];
+        if (cutLwp > 0) parts.push(`-${window.Fmt.minToHHMM(cutLwp)} LWP`);
+        if (cutPto > 0) parts.push(`-${window.Fmt.minToHHMM(cutPto)} PTO`);
+        if (cutSl > 0) parts.push(`-${window.Fmt.minToHHMM(cutSl)} SL`);
+        deltaDesc = `Extra hrs offset: ${parts.join(', ')}`;
+      } else if (netAdjMin < 0) {
+        // Shortfall covered by remaining balance: PTO -> SL -> LWP
+        const shortfall = Math.abs(netAdjMin);
+        const bal = this.getLeaveBalancesMin(emp, leaveLedger, activeCycle, -1);
+        let rem = shortfall;
+        addPto = Math.min(rem, bal.ptoRemMin);
+        rem -= addPto;
+        addSl = Math.min(rem, bal.slRemMin);
+        rem -= addSl;
+        addLwp = rem > 0 ? rem : 0;
+
+        afterPto += addPto;
+        afterSl += addSl;
+        afterLwp += addLwp;
+        actionType = 'COVER_SHORTFALL';
+        const parts = [];
+        if (addPto > 0) parts.push(`+${window.Fmt.minToHHMM(addPto)} PTO`);
+        if (addSl > 0) parts.push(`+${window.Fmt.minToHHMM(addSl)} SL`);
+        if (addLwp > 0) parts.push(`+${window.Fmt.minToHHMM(addLwp)} LWP`);
+        deltaDesc = `Shortfall covered: ${parts.join(', ')}`;
+      } else {
+        return;
+      }
+
+      results.push({
+        empId: empIdStr,
+        fullName: emp.fullName,
+        company: emp.company,
+        extraMin: sum.totalExtraMin,
+        lateMin: sum.totalLateMin,
+        earlyMin: sum.totalEarlyMin,
+        exemptMin: sum.appliedExemptMin,
+        netAdjMin,
+        beforePto, beforeSl, beforeLwp,
+        afterPto, afterSl, afterLwp,
+        offsetMin,
+        addPto, addSl, addLwp,
+        actionType,
+        deltaDesc
+      });
+    });
+
+    return results;
+  },
+
+  /**
    * Compute metrics for a single daily timecard row.
    * Late In / Early Out are OFF by default for BOTH Hourly workers and Executives;
    * enable per employee via exceptionFlags.trackLateEarly in Employee Settings.

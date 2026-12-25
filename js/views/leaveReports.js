@@ -12,7 +12,14 @@ window.Views.leaveReports = function (container) {
   const scope = st.companyFilter;
 
   const emps = st.employees.filter(e => scope === 'ALL' || e.company === scope);
-  const rawLedger = (st.leaveLedger || []).filter(r => scope === 'ALL' || r.Company === scope);
+  const rawLedger = (st.leaveLedger || []).filter(r => scope === 'ALL' || r.Company === scope).map(r => {
+    const hasDoc = window.DocsHelper
+      ? window.DocsHelper.matching({ empId: r.EmpID, cycleId: r.CycleID, date: r.Date }).length > 0
+      : false;
+    const hasRemark = String(r.Remarks || '').trim().length > 0;
+    const stVal = hasDoc ? 'Application' : (hasRemark ? 'Verbal' : (r.ApprovalStatus || 'No Application'));
+    return Object.assign({}, r, { ApprovalStatus: hasDoc ? 'Application' : (hasRemark ? 'Verbal' : (stVal === 'Application' ? 'No Application' : stVal)) });
+  });
   const tcLeaveRows = [];
   if (st.activeCycle && Array.isArray(st.activeCycle.timecards)) {
     const cyc = st.activeCycle;
@@ -26,6 +33,11 @@ window.Views.leaveReports = function (container) {
         const key = `${t.empId}|${t.date}|${type}`;
         if (seen.has(key)) return;
         seen.add(key);
+        const hasDoc = window.DocsHelper
+          ? window.DocsHelper.matching({ empId: t.empId, cycleId: cyc.cycleId, date: t.date }).length > 0
+          : false;
+        const cleanRemarks = String(note || t.remarks || '').trim();
+        const derivedStatus = hasDoc ? 'Application' : (cleanRemarks ? 'Verbal' : 'No Application');
         tcLeaveRows.push({
           LeaveID: `TC-${t.empId}-${t.date}-${type}`,
           CycleID: cyc.cycleId,
@@ -37,8 +49,8 @@ window.Views.leaveReports = function (container) {
           Category: cat,
           LeaveType: type,
           Hours: Math.round(hrs * 100) / 100,
-          ApprovalStatus: 'Application',
-          Remarks: note || t.remarks || 'From Timesheet'
+          ApprovalStatus: derivedStatus,
+          Remarks: cleanRemarks
         });
       };
       const ptoH = Number(t.ptoMin || 0) / 60;
@@ -65,7 +77,7 @@ window.Views.leaveReports = function (container) {
 
   const categories = [...new Set(['Exempt', 'Exempt - Probation', 'Non-exempt', ...emps.map(getCategory)])];
   const leaveTypes = ['PTO', 'SL', 'LWP'];
-  const statuses = [...new Set(['Application', 'No Application', ...allLedger.map(r => String(r.ApprovalStatus || 'Application'))])];
+  const statuses = [...new Set(['Application', 'Verbal', 'No Application', ...allLedger.map(r => String(r.ApprovalStatus || 'No Application'))])];
 
   window._lvFilter = window._lvFilter || {
     empIds: new Set(emps.map(e => String(e.empId))),
