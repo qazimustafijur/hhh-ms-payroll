@@ -298,10 +298,8 @@ window.RulesEngine = {
         outMin += 1440;
       }
       totalMin = Math.max(0, outMin - inMin);
-
-      if (emp?.exceptionFlags?.hourlyMealDeduct30 && totalMin >= 300) {
-        totalMin = Math.max(0, totalMin - 30);
-      }
+      // Meal/break deduction is NOT subtracted from the daily row;
+      // it is calculated in computeExecutiveSummary() & payroll calculation.
 
       // Opt-in Late In / Early Out per employee (OFF by default for Hourly & Executives)
       const trackLateEarly = Boolean(emp?.exceptionFlags?.trackLateEarly) && !noPunchRequired;
@@ -345,10 +343,18 @@ window.RulesEngine = {
     };
   },
 
+  getMealDeductMinPerDay(emp) {
+    const flags = emp?.exceptionFlags || {};
+    if (flags.mealDeductMinutes !== undefined && flags.mealDeductMinutes !== '' && flags.mealDeductMinutes !== null) {
+      return Math.max(0, Math.round(Number(flags.mealDeductMinutes) || 0));
+    }
+    return flags.hourlyMealDeduct30 ? 30 : 0;
+  },
+
   computeExecutiveSummary(rows, emp, rules) {
     const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
     let totalWorkMin = 0, totalExtraMin = 0, totalLateMin = 0, totalEarlyMin = 0;
-    let workedDays = 0, ptoMin = 0, slMin = 0, lwpMin = 0;
+    let workedDays = 0, mealDeductDays = 0, ptoMin = 0, slMin = 0, lwpMin = 0;
 
     rows.forEach(row => {
       const c = this.computeRow(row, emp, r);
@@ -357,10 +363,15 @@ window.RulesEngine = {
       totalLateMin += c.lateMin;
       totalEarlyMin += c.earlyMin;
       if (c.totalMin > 0 || row.status === 'PTO' || row.status === 'SL') workedDays++;
+      if (c.totalMin >= 300) mealDeductDays++;
       ptoMin += Number(row.ptoMin || 0);
       slMin += Number(row.slMin || 0);
       lwpMin += Number(row.lwpMin || 0);
     });
+
+    const mealDeductMinPerDay = this.getMealDeductMinPerDay(emp);
+    const totalMealDeductMin = mealDeductMinPerDay > 0 ? (mealDeductDays * mealDeductMinPerDay) : 0;
+    const netWorkMin = Math.max(0, totalWorkMin - totalMealDeductMin);
 
     const exemptMin = Number(r.exempt_minutes_per_cycle || 30);
     const grossVarianceMin = totalExtraMin - totalLateMin - totalEarlyMin;
@@ -376,6 +387,10 @@ window.RulesEngine = {
     return {
       workedDays,
       totalWorkMin,
+      mealDeductMinPerDay,
+      mealDeductDays,
+      totalMealDeductMin,
+      netWorkMin,
       totalExtraMin,
       totalLateMin,
       totalEarlyMin,
@@ -397,7 +412,7 @@ window.RulesEngine = {
 
     let gross = 0;
     if (emp.payType === 'Hourly') {
-      gross = Math.round((summary.totalWorkMin / 60) * Number(emp.rate || 0) * 100) / 100;
+      gross = Math.round(((summary.netWorkMin ?? summary.totalWorkMin) / 60) * Number(emp.rate || 0) * 100) / 100;
     } else if (emp.designation === 'Management') {
       gross = Number(emp.rate || 0);
     } else {

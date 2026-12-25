@@ -71,6 +71,7 @@ window.Views.approvals = function (container) {
     const of = o.exceptionFlags || {};
     const nf = n.exceptionFlags || {};
     Object.keys(FLAG_LABELS).forEach(k => {
+      if (k === 'hourlyMealDeduct30') return;
       if (Boolean(of[k]) !== Boolean(nf[k])) {
         diffs.push({
           label: FLAG_LABELS[k],
@@ -79,6 +80,11 @@ window.Views.approvals = function (container) {
         });
       }
     });
+    const oMeal = of.mealDeductMinutes !== undefined ? Number(of.mealDeductMinutes || 0) : (of.hourlyMealDeduct30 ? 30 : 0);
+    const nMeal = nf.mealDeductMinutes !== undefined ? Number(nf.mealDeductMinutes || 0) : (nf.hourlyMealDeduct30 ? 30 : 0);
+    if (oMeal !== nMeal) {
+      diffs.push({ label: 'Meal Deduction (min/day)', oldVal: oMeal + ' min', newVal: nMeal + ' min' });
+    }
 
     const osp = fmtSplit(of.splitConfig);
     const nsp = fmtSplit(nf.splitConfig);

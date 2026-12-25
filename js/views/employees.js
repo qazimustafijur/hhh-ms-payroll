@@ -163,7 +163,7 @@ window.Views.employees = function (container) {
       paymentMethod: 'Check', status: 'Active', remarks: '',
       exceptionFlags: {
         trackLateEarly: false, noPunchRequired: false, satRelaxed: false,
-        salesManualOut: false, hourlyMealDeduct30: false,
+        salesManualOut: false, hourlyMealDeduct30: false, mealDeductMinutes: 0,
         splitConfig: { payrollEnabled: false, payrollAmount: '', checkEnabled: false, checkAmount: '' }
       },
       schedule: {
@@ -242,7 +242,7 @@ window.Views.employees = function (container) {
         <label class="tiny"><input type="checkbox" id="emNoPunch" ${e.exceptionFlags?.noPunchRequired ? 'checked' : ''} /> No Punch Required (Mgmt / Home Office)</label>
         <label class="tiny"><input type="checkbox" id="emSatRelax" ${e.exceptionFlags?.satRelaxed ? 'checked' : ''} /> Relaxed Saturday Out</label>
         <label class="tiny"><input type="checkbox" id="emSalesOut" ${e.exceptionFlags?.salesManualOut ? 'checked' : ''} /> Sales (Cloud IN / Manual OUT)</label>
-        <label class="tiny"><input type="checkbox" id="emMeal30" ${e.exceptionFlags?.hourlyMealDeduct30 ? 'checked' : ''} /> Deduct 30 min/shift meal break</label>
+        <label class="tiny row gap-xs">Meal/break deduction (min/day, calc'd in summary): <input type="number" id="emMealMin" min="0" max="240" class="input input-sm" style="width:68px;text-align:right;" value="${e.exceptionFlags?.mealDeductMinutes !== undefined ? Number(e.exceptionFlags.mealDeductMinutes || 0) : (e.exceptionFlags?.hourlyMealDeduct30 ? 30 : 0)}" /></label>
       </div>
 
       <div class="field mt-sm"><label>Reason / Note for Approver</label><input id="emReason" class="input" placeholder="e.g. Rate change effective next cycle" /></div>
@@ -279,7 +279,8 @@ window.Views.employees = function (container) {
               noPunchRequired: document.getElementById('emNoPunch').checked,
               satRelaxed: document.getElementById('emSatRelax').checked,
               salesManualOut: document.getElementById('emSalesOut').checked,
-              hourlyMealDeduct30: document.getElementById('emMeal30').checked,
+              mealDeductMinutes: Math.max(0, Math.round(Number(document.getElementById('emMealMin').value || 0))),
+              hourlyMealDeduct30: Math.max(0, Math.round(Number(document.getElementById('emMealMin').value || 0))) > 0,
               splitConfig: {
                 payrollEnabled: document.getElementById('emSpPrOn').checked,
                 payrollAmount: prAmtRaw === '' ? 0 : Number(prAmtRaw),

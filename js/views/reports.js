@@ -145,6 +145,8 @@ window.Views.reports = function (container) {
   const renderCalcBox = (summary, emp) => `
     <div class="calc-summary-box calc-box">
       <h4>Total Hours Calculation Summary (${f.esc(emp.fullName)})</h4>
+      ${summary.totalMealDeductMin > 0 ? `<div class="calc-row"><span>Meal / Break Deduction (${summary.mealDeductDays}d &times; ${summary.mealDeductMinPerDay}m)</span><strong>-${f.minToHHMM(summary.totalMealDeductMin)}</strong></div>
+      <div class="calc-row"><span>Net Worked Hours (after meal ded.)</span><strong>${f.minToHHMM(summary.netWorkMin)}</strong></div>` : ''}
       <div class="calc-row"><span>Total Extra Hours (&ge; ${st.rules.extra_work_min_minutes || 30} min/day)</span><strong>+${f.minToHHMM(summary.totalExtraMin)}</strong></div>
       <div class="calc-row"><span>Total Late In</span><strong>-${f.minToHHMM(summary.totalLateMin)}</strong></div>
       <div class="calc-row"><span>Total Early Out</span><strong>-${f.minToHHMM(summary.totalEarlyMin)}</strong></div>
@@ -552,6 +554,10 @@ window.Views.reports = function (container) {
       });
 
       const summaryLines = (showCalc && isExecEmp(emp)) ? [
+        ...(summary.totalMealDeductMin > 0 ? [
+          { label: `Meal / Break Deduction (${summary.mealDeductDays}d x ${summary.mealDeductMinPerDay}m)`, value: '-' + f.minToHHMM(summary.totalMealDeductMin) },
+          { label: 'Net Worked Hours (after meal ded.)', value: f.minToHHMM(summary.netWorkMin) }
+        ] : []),
         { label: `Total Extra Hours (>= ${st.rules.extra_work_min_minutes || 30} min/day)`, value: '+' + f.minToHHMM(summary.totalExtraMin) },
         { label: 'Total Late In', value: '-' + f.minToHHMM(summary.totalLateMin) },
         { label: 'Total Early Out', value: '-' + f.minToHHMM(summary.totalEarlyMin) },
