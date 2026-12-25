@@ -1,7 +1,8 @@
 /**
  * js/views/approvals.js
- * Approver Queue with Select All + Batch Approve/Reject, Old -> New diffs,
- * Preview modal for Daily Attendance CSV imports, Audit Log, and clickable column sorting.
+ * Approver Queue with FULL Old -> New diffs (flat fields, exceptionFlags, saved splitConfig,
+ * Mon-Sun schedule, cycle edits, documents, attendance CSV preview),
+ * Select All + Batch Approve/Reject, Audit Log, and clickable column sorting.
  */
 window.Views = window.Views || {};
 window.Views.approvals = function (container) {
@@ -12,6 +13,92 @@ window.Views.approvals = function (container) {
 
   window._apSelected = window._apSelected instanceof Set ? window._apSelected : new Set();
   const apSel = window._apSelected;
+
+  const FLAG_LABELS = {
+    trackLateEarly: 'Track Late/Early',
+    noPunchRequired: 'No Punch Required',
+    satRelaxed: 'Relaxed Saturday Out',
+    salesManualOut: 'Sales Manual Out',
+    hourlyMealDeduct30: '30m Meal Deduction'
+  };
+
+  const FIELD_LABELS = {
+    fullName: 'Full Name',
+    cloudName: 'Cloud Name',
+    company: 'Company',
+    shiftType: 'Shift Type',
+    designation: 'Designation',
+    payType: 'Pay Type',
+    rate: 'Rate ($)',
+    payrollCap: 'Payroll Cap',
+    paymentMethod: 'Payment Method',
+    status: 'Status',
+    joiningDate: 'Joining Date',
+    remarks: 'Remarks'
+  };
+
+  const fmtFlag = (v) => (v ? 'ON' : 'OFF');
+  const fmtSplit = (sp) => {
+    if (!sp || (!sp.payrollEnabled && !sp.checkEnabled)) return 'None (Legacy)';
+    const parts = [];
+    if (sp.payrollEnabled) parts.push(`Payroll: ${Number(sp.payrollAmount) > 0 ? f.money(sp.payrollAmount) : 'Full'}`);
+    if (sp.checkEnabled) parts.push(`Check: ${Number(sp.checkAmount) > 0 ? f.money(sp.checkAmount) : 'Full'}`);
+    return parts.join(', ') + ' + Cash rem.';
+  };
+  const fmtDay = (sd) => {
+    if (!sd) return '—';
+    if (sd.off) return 'OFF';
+    return `${f.roundTimeHHMM(sd.in || '') || '?'}–${f.roundTimeHHMM(sd.out || '') || '?'}`;
+  };
+
+  const computeEmployeeDiffs = (oldD, newD) => {
+    const o = oldD || {};
+    const n = newD || {};
+    const diffs = [];
+
+    Object.keys(FIELD_LABELS).forEach(k => {
+      const ov = o[k] ?? '';
+      const nv = n[k] ?? '';
+      if (String(ov) !== String(nv)) {
+        diffs.push({
+          label: FIELD_LABELS[k],
+          oldVal: k === 'rate' && ov !== '' ? f.money(ov) : (ov === '' ? '—' : String(ov)),
+          newVal: k === 'rate' && nv !== '' ? f.money(nv) : (nv === '' ? '—' : String(nv))
+        });
+      }
+    });
+
+    const of = o.exceptionFlags || {};
+    const nf = n.exceptionFlags || {};
+    Object.keys(FLAG_LABELS).forEach(k => {
+      if (Boolean(of[k]) !== Boolean(nf[k])) {
+        diffs.push({
+          label: FLAG_LABELS[k],
+          oldVal: fmtFlag(of[k]),
+          newVal: fmtFlag(nf[k])
+        });
+      }
+    });
+
+    const osp = fmtSplit(of.splitConfig);
+    const nsp = fmtSplit(nf.splitConfig);
+    if (osp !== nsp) {
+      diffs.push({ label: 'Saved Split', oldVal: osp, newVal: nsp });
+    }
+
+    const os = o.schedule || {};
+    const ns = n.schedule || {};
+    const days = (window.APP_CONFIG && window.APP_CONFIG.DAYS) || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    days.forEach(d => {
+      const od = fmtDay(os[d]);
+      const nd = fmtDay(ns[d]);
+      if (od !== nd) {
+        diffs.push({ label: `Schedule (${d})`, oldVal: od, newVal: nd });
+      }
+    });
+
+    return diffs;
+  };
 
   const pendingList = S.apply(st.pendingChanges, 'approvals_pending', {
     requestId: p => p.requestId,
@@ -37,12 +124,23 @@ window.Views.approvals = function (container) {
   const diffHtml = (p) => {
     if (p.entityType === 'DOCUMENT') {
       const d = p.newData || {};
-      return `<div class="tiny"><strong>${f.esc(d.category || 'Document')}</strong> · <a href="${f.esc(d.driveUrl || '#')}" target="_blank" rel="noopener" style="color:var(--sky);font-weight:700;">View ${f.esc(d.fileName || 'File')}</a>${d.cycleId ? ` · Cycle ${f.esc(d.cycleId)}` : ''}${d.date ? ` · ${f.esc(f.dateWithDay(d.date))}` : ''}</div>`;
+      const scopeTxt = d.empId === 'GLOBAL' ? `Global (${d.company || 'BOTH'})` : (d.cycleId ? `Cycle ${d.cycleId}` : d.company || '');
+      return `
+        <div class="tiny">
+          <strong>${f.esc(d.category || 'Document')}</strong> ·
+          <a href="${f.esc(d.driveUrl || '#')}" target="_blank" rel="noopener" style="color:var(--sky);font-weight:700;">View ${f.esc(d.fileName || 'File')}</a>
+          ${scopeTxt ? ` · ${f.esc(scopeTxt)}` : ''}
+          ${d.date ? ` · ${f.esc(f.dateWithDay(d.date))}` : ''}
+        </div>`;
     }
     if (p.entityType === 'CYCLE_EDIT') {
       const sum = p.newData?.summary || {};
       const tot = sum.totals || {};
-      return `<div class="tiny"><strong>Checker Post-Pass Cycle Edit</strong> · ${sum.rowCount || 0} timecard rows · Payable ${f.money(tot.payable || 0)}</div>`;
+      return `
+        <div class="tiny">
+          <strong>Checker Post-Pass Cycle Edit</strong> · ${sum.rowCount || 0} timecard rows · Payable ${f.money(tot.payable || 0)}
+          <div><button class="btn btn-soft btn-sm mt-xs" data-diff-cycle="${f.esc(p.requestId)}">View Details</button></div>
+        </div>`;
     }
     if (p.entityType === 'ATTENDANCE_IMPORT') {
       const sum = p.newData?.summary || p.oldData || {};
@@ -53,17 +151,25 @@ window.Views.approvals = function (container) {
           <button class="btn btn-soft btn-sm mt-xs" data-preview-req="${f.esc(p.requestId)}">Preview Rows</button>
         </div>`;
     }
-    const oldD = p.oldData, newD = p.newData;
-    const keys = ['fullName', 'company', 'shiftType', 'designation', 'payType', 'rate', 'payrollCap', 'paymentMethod', 'status'];
-    const changed = keys.filter(k => String(oldD?.[k] ?? '') !== String(newD?.[k] ?? ''));
-    if (!changed.length) return '<span class="tiny muted">Schedule / flags / split updated</span>';
-    return changed.map(k => `<div class="tiny"><strong>${k}:</strong> ${f.esc(oldD?.[k] ?? '—')} → <span style="color:var(--green);font-weight:700;">${f.esc(newD?.[k] ?? '—')}</span></div>`).join('');
+
+    const diffs = computeEmployeeDiffs(p.oldData, p.newData);
+    if (!diffs.length) return '<span class="tiny muted">No field differences detected</span>';
+    const previewLines = diffs.slice(0, 6).map(d =>
+      `<div class="tiny" style="margin:2px 0;line-height:1.5;">
+        <strong>${f.esc(d.label)}:</strong>
+        <span style="background:var(--red-soft);color:var(--red);padding:1px 6px;border-radius:4px;text-decoration:line-through;font-weight:600;">${f.esc(d.oldVal)}</span>
+        <span style="margin:0 3px;font-weight:700;">→</span>
+        <span style="background:var(--green-soft);color:var(--green);padding:1px 6px;border-radius:4px;font-weight:700;">${f.esc(d.newVal)}</span>
+      </div>`
+    ).join('');
+    const more = diffs.length > 6 ? `<div class="tiny muted">+${diffs.length - 6} more change(s)</div>` : '';
+    return `${previewLines}${more}<button class="btn btn-soft btn-sm mt-xs" data-diff-emp="${f.esc(p.requestId)}">View Full Diff (${diffs.length})</button>`;
   };
 
   container.innerHTML = `
     <div class="card mb-sm">
       <div class="row between wrap gap-sm mb-sm">
-        <h3 class="card-title" style="margin:0;">Pending Approvals (Employee Changes &amp; Daily Attendance Imports)</h3>
+        <h3 class="card-title" style="margin:0;">Pending Approvals (Employee Changes, Documents &amp; Attendance Imports)</h3>
       </div>
 
       ${isApprover && apSel.size > 0 ? `
@@ -97,7 +203,7 @@ window.Views.approvals = function (container) {
                   <td>${f.esc(p.requestId)}</td>
                   <td><span class="pill ${p.entityType === 'ATTENDANCE_IMPORT' ? 'pill-sky' : 'pill-green'}">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? 'ATTENDANCE' : (p.entityType === 'CYCLE_EDIT' ? 'CYCLE EDIT' : (p.entityType === 'DOCUMENT' ? 'DOCUMENT' : 'EMPLOYEE')))}</span><div class="tiny muted">${f.esc(p.action)}</div></td>
                   <td><span class="emp-name">${f.esc(p.entityType === 'ATTENDANCE_IMPORT' ? p.targetId : (p.newData?.fullName || p.targetId))}</span><div class="tiny muted">${f.esc(p.company)} · ${f.esc(p.targetId)}</div></td>
-                  <td>${diffHtml(p)}<div class="tiny muted">${f.esc(p.reason)}</div></td>
+                  <td>${diffHtml(p)}${p.reason ? `<div class="tiny muted mt-xs"><em>Note: ${f.esc(p.reason)}</em></div>` : ''}</td>
                   <td>${f.esc(p.submittedBy)}</td>
                   <td>${window.Views._statusPill(p.status)}</td>
                   <td>
@@ -177,6 +283,98 @@ window.Views.approvals = function (container) {
   };
   document.getElementById('apBatchApproveBtn')?.addEventListener('click', () => runBatchReview('APPROVE'));
   document.getElementById('apBatchRejectBtn')?.addEventListener('click', () => runBatchReview('REJECT'));
+
+  // Full Side-by-Side Diff Modal for EMPLOYEE changes
+  document.querySelectorAll('[data-diff-emp]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const req = st.pendingChanges.find(x => x.requestId === btn.dataset.diffEmp);
+      if (!req) return;
+      const diffs = computeEmployeeDiffs(req.oldData, req.newData);
+      const body = `
+        <div class="tiny muted mb-sm">
+          <strong>Target:</strong> ${f.esc(req.newData?.fullName || req.targetId)} (${f.esc(req.targetId)}) ·
+          <strong>Submitted by:</strong> ${f.esc(req.submittedBy)} ·
+          <strong>Action:</strong> ${f.esc(req.action)}
+          ${req.reason ? `<br/><strong>Note:</strong> ${f.esc(req.reason)}` : ''}
+        </div>
+        <div class="table-wrap" style="max-height:380px;overflow:auto;">
+          <table>
+            <thead><tr><th>Field</th><th>Previous Value</th><th>New Value</th></tr></thead>
+            <tbody>
+              ${diffs.map(d => `
+                <tr>
+                  <td><strong>${f.esc(d.label)}</strong></td>
+                  <td style="background:var(--red-soft);color:var(--red);text-decoration:line-through;font-weight:600;">${f.esc(d.oldVal)}</td>
+                  <td style="background:var(--green-soft);color:var(--green);font-weight:700;">${f.esc(d.newVal)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+      window.App.openModal(`Full Change Details — ${req.requestId}`, body, [
+        { label: 'Close', cls: 'btn-soft', onClick: () => window.App.closeModal() }
+      ]);
+    });
+  });
+
+  // Details Modal for CYCLE_EDIT (Checker post-pass edits)
+  document.querySelectorAll('[data-diff-cycle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const req = st.pendingChanges.find(x => x.requestId === btn.dataset.diffCycle);
+      if (!req) return;
+      const tcs = req.newData?.timecards || [];
+      const ovs = req.newData?.payrollOverrides || {};
+      const tot = req.newData?.summary?.totals || {};
+      const ovEntries = Object.entries(ovs);
+      const body = `
+        <div class="tiny mb-sm"><strong>Cycle:</strong> ${f.esc(req.newData?.cycleId || req.targetId)}</div>
+        ${(() => {
+          const cycMatch = st.activeCycle && st.activeCycle.cycleId === (req.newData?.cycleId || req.targetId) ? st.activeCycle : null;
+          const oldTot = (cycMatch && cycMatch.totals) || req.oldData?.totals || null;
+          const metrics = [
+            ['Timecard Rows', (req.oldData?.rowCount ?? (cycMatch?.timecards?.length ?? '—')), tcs.length],
+            ['Gross Salary', oldTot ? f.money(oldTot.gross) : '—', f.money(tot.gross || 0)],
+            ['Net Payable', oldTot ? f.money(oldTot.payable) : '—', f.money(tot.payable || 0)],
+            ['Payroll Split', oldTot ? f.money(oldTot.payroll) : '—', f.money(tot.payroll || 0)],
+            ['Check Split', oldTot ? f.money(oldTot.check) : '—', f.money(tot.check || 0)],
+            ['Cash Split', oldTot ? f.money(oldTot.cash) : '—', f.money(tot.cash || 0)]
+          ];
+          return `
+            <div class="table-wrap mb-sm">
+              <table>
+                <thead><tr><th>Metric</th><th>Previous Value</th><th>New Value</th></tr></thead>
+                <tbody>
+                  ${metrics.map(([lbl, ov, nv]) => {
+                    const chg = String(ov) !== String(nv);
+                    return `<tr>
+                      <td><strong>${lbl}</strong></td>
+                      <td style="${chg ? 'background:var(--red-soft);color:var(--red);text-decoration:line-through;font-weight:600;' : 'color:var(--muted);'}">${f.esc(ov)}</td>
+                      <td style="${chg ? 'background:var(--green-soft);color:var(--green);font-weight:700;' : ''}">${f.esc(nv)}</td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>`;
+        })()}
+        ${ovEntries.length ? `
+          <h4 style="margin:8px 0 4px;">Payroll Overrides (${ovEntries.length})</h4>
+          <div class="table-wrap mb-sm" style="max-height:160px;overflow:auto;">
+            <table>
+              <thead><tr><th>Emp ID</th><th>Adj.</th><th>Loan Ded.</th><th>Payroll</th><th>Check</th></tr></thead>
+              <tbody>${ovEntries.map(([id, o]) => `<tr><td>${f.esc(id)}</td><td>${o.adjustment ?? '—'}</td><td>${o.loanDeduct ?? '—'}</td><td>${o.payroll ?? '—'}</td><td>${o.check ?? '—'}</td></tr>`).join('')}</tbody>
+            </table>
+          </div>` : ''}
+        <h4 style="margin:8px 0 4px;">Timecard Snapshot (${tcs.length} rows)</h4>
+        <div class="table-wrap" style="max-height:240px;overflow:auto;">
+          <table>
+            <thead><tr><th>Emp</th><th>Date</th><th>Shift</th><th>In</th><th>Out</th><th>Status</th></tr></thead>
+            <tbody>${tcs.slice(0, 100).map(r => `<tr><td>${f.esc(r.fullName || r.empId)}</td><td>${f.esc(f.dateWithDay(r.date))}</td><td>${f.esc(r.shiftType)}</td><td>${f.esc(f.roundTimeHHMM(r.clockIn || ''))}</td><td>${f.esc(f.roundTimeHHMM(r.clockOut || ''))}</td><td>${f.esc(r.status)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>`;
+      window.App.openModal(`Cycle Edit Details — ${req.requestId}`, body, [
+        { label: 'Close', cls: 'btn-soft', onClick: () => window.App.closeModal() }
+      ]);
+    });
+  });
 
   document.querySelectorAll('[data-preview-req]').forEach(btn => {
     btn.addEventListener('click', () => {
