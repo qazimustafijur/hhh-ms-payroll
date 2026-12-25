@@ -171,7 +171,7 @@ window.Views.timesheet = function (container) {
                     <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockIn" value="${f.esc(f.roundTimeHHMM(t.clockIn || ''))}" /></td>
                     <td><input type="time" class="input input-sm" data-pv="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" /></td>
                     <td>${f.esc(c.status)}</td>
-                    <td class="num"><strong>${f.minToHHMM(c.totalMin)}</strong></td>
+                    <td class="num">${canUnlockDay ? `<input type="text" inputmode="numeric" class="input input-sm" style="width:56px;text-align:center;font-weight:700;${c.isTotalOverride ? 'border-color:var(--sky);background:var(--sky-soft);color:var(--sky);' : ''}" title="${c.isTotalOverride ? 'Manual Total override (clear to reset to auto)' : 'Approver/Admin: enter HH:MM to override total'}" data-tc-total="${i}" value="${f.minToHHMM(c.totalMin)}" placeholder="00:00" />` : `<strong>${f.minToHHMM(c.totalMin)}</strong>${c.isTotalOverride ? `<span class="tiny" style="color:var(--sky);" title="Manual override by Approver/Admin">*</span>` : ''}`}</td>
                     <td class="num">${c.lateMin ? f.minToHHMM(c.lateMin) : '-'}</td>
                     <td class="num">${c.earlyMin ? f.minToHHMM(c.earlyMin) : '-'}</td>
                     <td class="num">${c.extraMin ? f.minToHHMM(c.extraMin) : '-'}</td>
@@ -572,6 +572,40 @@ window.Views.timesheet = function (container) {
       await window.App.refreshBootstrap();
       f.toast(`Submitted ${res.rowCount} rows for Approver review (${res.requestId}). Not counted in actuals until approved.`);
     } catch (e) { f.toast(e.message, true); }
+  });
+
+  // Approver/Admin manual Total (HH:MM) override
+  document.querySelectorAll('[data-tc-total]').forEach(el => {
+    el.addEventListener('change', () => {
+      const i = Number(el.dataset.tcTotal);
+      const raw = String(el.value || '').trim();
+      if (!raw) {
+        U.push(cyc);
+        delete cyc.timecards[i].manualTotalMin;
+        f.toast('Total reset to automatic calculation.');
+        window.Views.timesheet(container);
+        return;
+      }
+      let mins = -1;
+      const m = raw.match(/^(\d{1,2}):(\d{1,2})$/);
+      if (m) {
+        const h = parseInt(m[1], 10);
+        const mm = parseInt(m[2], 10);
+        if (mm < 60 && h <= 24 && !(h === 24 && mm > 0)) mins = h * 60 + mm;
+      } else if (/^\d{1,2}$/.test(raw)) {
+        const h = parseInt(raw, 10);
+        if (h <= 24) mins = h * 60;
+      }
+      if (mins < 0) {
+        f.toast('Enter valid HH:MM duration (00:00 to 24:00, e.g. 08:30).', true);
+        window.Views.timesheet(container);
+        return;
+      }
+      U.push(cyc);
+      cyc.timecards[i].manualTotalMin = mins;
+      window.Views.timesheet(container);
+      f.toast(`Total overridden to ${f.minToHHMM(mins)}. Click Save Changes to persist.`);
+    });
   });
 
   // Actual inline edits (auto-pushed to Undo stack)

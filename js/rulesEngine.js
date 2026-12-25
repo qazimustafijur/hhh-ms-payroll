@@ -332,10 +332,16 @@ window.RulesEngine = {
       }
     }
 
+    const hasManualTotal = row.manualTotalMin !== undefined && row.manualTotalMin !== null && row.manualTotalMin !== '' && Number(row.manualTotalMin) >= 0;
+    if (hasManualTotal) {
+      totalMin = Math.round(Number(row.manualTotalMin));
+    }
+
     return {
       status: computedStatus,
       isNight,
       totalMin,
+      isTotalOverride: hasManualTotal,
       lateMin,
       earlyMin,
       extraMin,
