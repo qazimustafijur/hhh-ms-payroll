@@ -29,6 +29,35 @@ window.RulesEngine = {
   },
 
   /**
+   * Max daily SL/PTO minutes for an employee on a given date.
+   * If rules.max_leave_daily_minutes > 0, uses that fixed cap.
+   * Otherwise uses scheduled working hours minus rules.max_leave_offset_minutes (default 60 min = 1 hr),
+   * falling back to a 9h shift (540 - 60 = 480 min / 08:00) when no shift schedule is defined.
+   */
+  getMaxDailyLeaveMin(dateStr, emp, rules) {
+    const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
+    const fixedCap = Number(r.max_leave_daily_minutes || 0);
+    if (fixedCap > 0) return fixedCap;
+
+    const offset = Math.max(0, Number(r.max_leave_offset_minutes !== undefined ? r.max_leave_offset_minutes : 60));
+    let workMin = 540; // fallback standard 9h shift -> 8h max SL/PTO
+    if (emp && emp.schedule && dateStr) {
+      const dn = this.dayName(dateStr);
+      const sched = emp.schedule[dn];
+      if (sched && !sched.off) {
+        const sIn = this.parseTimeToMin(sched.in);
+        let sOut = this.parseTimeToMin(sched.out);
+        if (sIn !== null && sOut !== null) {
+          const isNight = String(emp.shiftType || 'Day').toLowerCase() === 'night';
+          if ((isNight || r.night_shift_cross_midnight) && sOut < sIn) sOut += 1440;
+          if (sOut > sIn) workMin = sOut - sIn;
+        }
+      }
+    }
+    return Math.max(60, workMin - offset);
+  },
+
+  /**
    * Compute metrics for a single daily timecard row.
    * Late In / Early Out are OFF by default for BOTH Hourly workers and Executives;
    * enable per employee via exceptionFlags.trackLateEarly in Employee Settings.

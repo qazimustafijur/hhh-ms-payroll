@@ -106,6 +106,16 @@ window.Views.rules = function (container) {
         <div class="field"><label>Extra Work Min Threshold (minutes)</label><input id="rlExtra" type="number" class="input" value="${r.extra_work_min_minutes ?? 30}" ${!isAdmin ? 'disabled' : ''} /></div>
         <div class="field"><label>Working Days / Biweekly Cycle</label><input id="rlDays" type="number" class="input" value="${r.working_days_per_cycle ?? 12}" ${!isAdmin ? 'disabled' : ''} /></div>
         <div class="field"><label>Payroll Max Hours / Cycle</label><input id="rlCap" type="number" class="input" value="${r.payroll_max_hours_per_cycle ?? 80}" ${!isAdmin ? 'disabled' : ''} /></div>
+        <div class="field">
+          <label>Max Daily SL/PTO Offset (minutes below shift)</label>
+          <input id="rlLeaveOffset" type="number" min="0" max="480" class="input" value="${r.max_leave_offset_minutes ?? 60}" ${!isAdmin ? 'disabled' : ''} />
+          <div class="tiny muted">Default: 60 min (1 hr less than scheduled working hours).</div>
+        </div>
+        <div class="field">
+          <label>Max Daily SL/PTO Fixed Cap (HH:MM, optional)</label>
+          <input id="rlLeaveCap" type="text" inputmode="numeric" class="input" placeholder="00:00 (Auto)" value="${Number(r.max_leave_daily_minutes || 0) > 0 ? f.minToHHMM(r.max_leave_daily_minutes) : ''}" ${!isAdmin ? 'disabled' : ''} />
+          <div class="tiny muted">Leave blank for Auto (Working Hours &minus; Offset). e.g. <code>08:00</code> to force 8h max.</div>
+        </div>
       </div>
       <div class="row gap-md wrap mt-sm">
         <label class="tiny"><input type="checkbox" id="rlSat" ${r.saturday_relaxed_out ? 'checked' : ''} ${!isAdmin ? 'disabled' : ''} /> Relax Saturday Out-Time (Day Shift)</label>
@@ -183,7 +193,16 @@ window.Views.rules = function (container) {
           working_days_per_cycle: Number(document.getElementById('rlDays').value),
           payroll_max_hours_per_cycle: Number(document.getElementById('rlCap').value),
           saturday_relaxed_out: document.getElementById('rlSat').checked,
-          night_shift_cross_midnight: document.getElementById('rlNight').checked
+          night_shift_cross_midnight: document.getElementById('rlNight').checked,
+          max_leave_offset_minutes: Math.max(0, Number(document.getElementById('rlLeaveOffset').value || 60)),
+          max_leave_daily_minutes: (() => {
+            const raw = String(document.getElementById('rlLeaveCap').value || '').trim();
+            if (!raw || raw === '0' || raw === '0:00' || raw === '00:00') return 0;
+            const m = raw.match(/^(\d{1,2}):(\d{1,2})$/);
+            if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+            if (/^\d{1,2}$/.test(raw)) return parseInt(raw, 10) * 60;
+            throw new Error('Use HH:MM format for Max Daily SL/PTO Fixed Cap (e.g. 08:00), or leave blank for Auto.');
+          })()
         }
       });
       await window.App.refreshBootstrap();

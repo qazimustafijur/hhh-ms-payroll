@@ -12,7 +12,44 @@ window.Views.leaveReports = function (container) {
   const scope = st.companyFilter;
 
   const emps = st.employees.filter(e => scope === 'ALL' || e.company === scope);
-  const allLedger = (st.leaveLedger || []).filter(r => scope === 'ALL' || r.Company === scope);
+  const rawLedger = (st.leaveLedger || []).filter(r => scope === 'ALL' || r.Company === scope);
+  const tcLeaveRows = [];
+  if (st.activeCycle && Array.isArray(st.activeCycle.timecards)) {
+    const cyc = st.activeCycle;
+    const seen = new Set(rawLedger.map(r => `${r.EmpID}|${r.Date}|${String(r.LeaveType || '').toUpperCase()}`));
+    cyc.timecards.forEach(t => {
+      if (scope !== 'ALL' && String(t.company || cyc.company) !== scope) return;
+      const emp = st.employees.find(e => String(e.empId) === String(t.empId));
+      const cat = emp && /executive|management/i.test(String(emp.designation || '')) ? 'Exempt' : 'Non-exempt';
+      const addEntry = (type, hrs, note) => {
+        if (hrs <= 0) return;
+        const key = `${t.empId}|${t.date}|${type}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        tcLeaveRows.push({
+          LeaveID: `TC-${t.empId}-${t.date}-${type}`,
+          CycleID: cyc.cycleId,
+          PayPeriod: cyc.cycleId,
+          Date: t.date,
+          EmpID: String(t.empId),
+          EmployeeName: t.fullName || (emp ? emp.fullName : ''),
+          Company: t.company || cyc.company,
+          Category: cat,
+          LeaveType: type,
+          Hours: Math.round(hrs * 100) / 100,
+          ApprovalStatus: 'Application',
+          Remarks: note || t.remarks || 'From Timesheet'
+        });
+      };
+      const ptoH = Number(t.ptoMin || 0) / 60;
+      const slH = Number(t.slMin || 0) / 60;
+      const lwpH = Number(t.lwpMin || 0) / 60;
+      addEntry('PTO', ptoH > 0 ? ptoH : (t.status === 'PTO' ? 8 : 0), t.remarks);
+      addEntry('SL', slH > 0 ? slH : (t.status === 'SL' ? 8 : 0), t.remarks);
+      addEntry('LWP', lwpH > 0 ? lwpH : (t.status === 'LWP' ? 8 : 0), t.remarks);
+    });
+  }
+  const allLedger = rawLedger.concat(tcLeaveRows);
 
   const fmtHrs = (h) => `${Number(h || 0).toFixed(2)}h`;
   const getCategory = (e) => {
@@ -87,7 +124,7 @@ window.Views.leaveReports = function (container) {
           ${flt.types.has('PTO') ? '<th colspan="3" style="text-align:center;">Paid Time Off (PTO)/hr</th>' : ''}
           ${flt.types.has('SL') ? '<th colspan="3" style="text-align:center;">Sick Leave (SL)/hr</th>' : ''}
           ${flt.types.has('LWP') ? '<th rowspan="2" class="num">LWP Consumed/hr</th>' : ''}
-          <th rowspan="2">Remarks</th><th rowspan="2">Docs</th>
+          <th rowspan="2">Remarks</th>
         </tr>
         <tr>
           ${flt.types.has('PTO') ? '<th class="num">Ent.</th><th class="num">Cons.</th><th class="num">Bal.</th>' : ''}
@@ -104,7 +141,7 @@ window.Views.leaveReports = function (container) {
             ${flt.types.has('PTO') ? `<td class="num">${fmtHrs(s.ptoEnt)}</td><td class="num">${fmtHrs(s.ptoCons)}</td><td class="num"><strong>${fmtHrs(s.ptoBal)}</strong></td>` : ''}
             ${flt.types.has('SL') ? `<td class="num">${fmtHrs(s.slEnt)}</td><td class="num">${fmtHrs(s.slCons)}</td><td class="num"><strong>${fmtHrs(s.slBal)}</strong></td>` : ''}
             ${flt.types.has('LWP') ? `<td class="num">${fmtHrs(s.lwpCons)}</td>` : ''}
-            <td class="tiny">${f.esc(s.remarks)}</td><td class="tiny">${window.DocsHelper.linksHtml({ empId: s.emp.empId })}</td>
+            <td class="tiny">${f.esc(s.remarks)}</td>
           </tr>`).join('') : `<tr><td colspan="12" class="muted">No employees match the selected filters.</td></tr>`}
       </tbody>
     </table>

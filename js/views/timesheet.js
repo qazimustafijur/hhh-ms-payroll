@@ -225,7 +225,7 @@ window.Views.timesheet = function (container) {
           </select>
           <select id="tsFilterStatus" class="input input-sm">
             <option value="ALL" ${tf.status === 'ALL' ? 'selected' : ''}>All Status</option>
-            ${['Present', 'Absent', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch', 'PTO', 'SL', 'LWP', 'OFF'].map(s => `<option value="${s}" ${tf.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+            ${['Present', 'Absent', 'In Punch Miss', 'Out Punch Miss', 'PTO', 'SL', 'LWP', 'OFF'].map(s => `<option value="${s}" ${tf.status === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
           <input id="tsFilterDate" type="date" class="input input-sm" value="${f.esc(tf.date)}" />
           <label class="row gap-xs tiny" style="background:var(--sky-soft);padding:4px 8px;border-radius:6px;border:1px solid var(--sky-border);cursor:pointer;">
@@ -240,7 +240,7 @@ window.Views.timesheet = function (container) {
           <span class="tiny"><strong>${selectedVisible.length} row${selectedVisible.length > 1 ? 's' : ''} selected</strong></span>
           <select id="tsBatchStatus" class="input input-sm">
             <option value="">Set Status...</option>
-            ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}">${s}</option>`).join('')}
+            ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}">${s}</option>`).join('')}
           </select>
           <button id="tsBatchStatusBtn" class="btn btn-sky btn-sm">Apply Status</button>
           <select id="tsBatchShift" class="input input-sm">
@@ -269,13 +269,18 @@ window.Views.timesheet = function (container) {
               ${S.th('Late', 'timesheet', 'late', 'num')}
               ${S.th('Early', 'timesheet', 'early', 'num')}
               ${S.th('Extra', 'timesheet', 'extra', 'num')}
+              <th class="num" title="Partial PTO (HH:MM)">PTO</th>
+              <th class="num" title="Partial Sick Leave (HH:MM)">SL</th>
+              <th class="num" title="Partial LWP (HH:MM)">LWP</th>
               ${S.th('Remarks', 'timesheet', 'remarks')}
               <th></th>
             </tr>
           </thead>
           <tbody>
-            ${filteredEntries.length === 0 ? `<tr><td colspan="${locked ? 12 : 13}" class="muted">${rows.length ? 'No rows match the current filter.' : 'No approved timecard rows yet. Import a daily CSV to preview and submit for approval, or add rows manually.'}</td></tr>` :
+            ${filteredEntries.length === 0 ? `<tr><td colspan="${locked ? 15 : 16}" class="muted">${rows.length ? 'No rows match the current filter.' : 'No approved timecard rows yet. Import a daily CSV to preview and submit for approval, or add rows manually.'}</td></tr>` :
               filteredEntries.map(({ t, i, c }) => {
+                const rowEmp = st.employees.find(e => String(e.empId) === String(t.empId));
+                const maxLeaveStr = f.minToHHMM(window.RulesEngine.getMaxDailyLeaveMin(t.date, rowEmp, st.rules));
                 return `
                   <tr>
                     ${!locked ? `<td><input type="checkbox" data-ts-sel="${i}" ${tsSel.has(i) ? 'checked' : ''} /></td>` : ''}
@@ -291,13 +296,16 @@ window.Views.timesheet = function (container) {
                     <td><input type="time" class="input input-sm" data-tc="${i}" data-f="clockOut" value="${f.esc(f.roundTimeHHMM(t.clockOut || ''))}" ${locked ? 'disabled' : ''} /></td>
                     <td>
                       <select class="input input-sm" data-tc="${i}" data-f="status" ${locked ? 'disabled' : ''}>
-                        ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'Missed Punch', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+                        ${['Present', 'Absent', 'OFF', 'In Punch Miss', 'Out Punch Miss', 'PTO', 'SL', 'LWP'].map(s => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}
                       </select>
                     </td>
                     <td class="num"><strong>${f.minToHHMM(c.totalMin)}</strong></td>
                     <td class="num">${c.lateMin ? `<span class="pill pill-red">${f.minToHHMM(c.lateMin)}</span>` : '-'}</td>
                     <td class="num">${c.earlyMin ? `<span class="pill pill-amber">${f.minToHHMM(c.earlyMin)}</span>` : '-'}</td>
                     <td class="num">${c.extraMin ? `<span class="pill pill-green">${f.minToHHMM(c.extraMin)}</span>` : '-'}</td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:62px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="ptoMin" value="${t.ptoMin ? f.minToHHMM(t.ptoMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:62px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="slMin" value="${t.slMin ? f.minToHHMM(t.slMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
+                    <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:62px;text-align:center;" title="LWP (HH:MM)" data-tc-hhmm="${i}" data-f="lwpMin" value="${t.lwpMin ? f.minToHHMM(t.lwpMin) : ''}" placeholder="00:00" ${locked ? 'disabled' : ''} /></td>
                     <td><input type="text" class="input input-sm" style="width:150px;" data-tc="${i}" data-f="remarks" value="${f.esc(t.remarks || '')}" ${locked ? 'disabled' : ''} /></td>
                     <td class="row gap-xs">
                       <button class="btn btn-sm btn-sky" data-ts-doc="${i}" title="Attach / view doc for this day">Doc${(() => { const n = window.DocsHelper.matching({ empId: t.empId, cycleId: cyc.cycleId, date: t.date }).length; return n ? ' (' + n + ')' : ''; })()}</button>
@@ -435,12 +443,72 @@ window.Views.timesheet = function (container) {
   });
 
   // Actual inline edits (auto-pushed to Undo stack)
+  document.querySelectorAll('[data-tc-hhmm]').forEach(el => {
+    el.addEventListener('change', () => {
+      const i = Number(el.dataset.tcHhmm);
+      const raw = String(el.value || '').trim();
+      let mins = 0;
+      if (raw) {
+        const m = raw.match(/^(\d{1,2}):(\d{1,2})$/);
+        if (m) {
+          const h = parseInt(m[1], 10);
+          const mm = parseInt(m[2], 10);
+          if (mm >= 60 || h > 24 || (h === 24 && mm > 0)) {
+            f.toast('Enter valid HH:MM duration (00:00 to 24:00, e.g. 02:30).', true);
+            window.Views.timesheet(container);
+            return;
+          }
+          mins = h * 60 + mm;
+        } else if (/^\d{1,2}$/.test(raw)) {
+          const h = parseInt(raw, 10);
+          if (h > 24) {
+            f.toast('Enter valid HH:MM duration (00:00 to 24:00, e.g. 02:30).', true);
+            window.Views.timesheet(container);
+            return;
+          }
+          mins = h * 60;
+        } else {
+          f.toast('Use HH:MM format (e.g. 02:30 or 08:00).', true);
+          window.Views.timesheet(container);
+          return;
+        }
+      }
+      const field = el.dataset.f;
+      if (field === 'ptoMin' || field === 'slMin') {
+        const row = cyc.timecards[i];
+        const emp = st.employees.find(e => String(e.empId) === String(row.empId));
+        const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, st.rules);
+        const otherMin = Number(field === 'ptoMin' ? row.slMin : row.ptoMin) || 0;
+        if (mins > maxMin) {
+          f.toast(`Max daily SL/PTO for this day is ${f.minToHHMM(maxMin)}. Adjust limit in Rules & Setup.`, true);
+          window.Views.timesheet(container);
+          return;
+        }
+        if (mins + otherMin > maxMin) {
+          f.toast(`Combined SL + PTO cannot exceed ${f.minToHHMM(maxMin)} for this day (other field: ${f.minToHHMM(otherMin)}).`, true);
+          window.Views.timesheet(container);
+          return;
+        }
+      }
+      U.push(cyc);
+      cyc.timecards[i][field] = mins > 0 ? mins : 0;
+      window.Views.timesheet(container);
+    });
+  });
   document.querySelectorAll('[data-tc]').forEach(el => {
     el.addEventListener('change', () => {
       U.push(cyc);
       const i = Number(el.dataset.tc);
       const val = (el.dataset.f === 'clockIn' || el.dataset.f === 'clockOut') ? f.roundTimeHHMM(el.value) : el.value;
       cyc.timecards[i][el.dataset.f] = val;
+      if (el.dataset.f === 'status') {
+        const row = cyc.timecards[i];
+        const emp = st.employees.find(e => String(e.empId) === String(row.empId));
+        const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, st.rules);
+        if (val === 'PTO' && !Number(row.ptoMin)) row.ptoMin = maxMin;
+        if (val === 'SL' && !Number(row.slMin)) row.slMin = maxMin;
+        if (val === 'LWP' && !Number(row.lwpMin)) row.lwpMin = maxMin;
+      }
       window.Views.timesheet(container);
     });
   });
