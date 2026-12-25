@@ -474,8 +474,8 @@ window.Views.timesheet = function (container) {
         }
       }
       const field = el.dataset.f;
-      if (field === 'ptoMin' || field === 'slMin') {
-        const row = cyc.timecards[i];
+      const row = cyc.timecards[i];
+      if ((field === 'ptoMin' || field === 'slMin') && mins > 0) {
         const emp = st.employees.find(e => String(e.empId) === String(row.empId));
         const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, st.rules);
         const otherMin = Number(field === 'ptoMin' ? row.slMin : row.ptoMin) || 0;
@@ -489,9 +489,24 @@ window.Views.timesheet = function (container) {
           window.Views.timesheet(container);
           return;
         }
+        const primaryType = field === 'slMin' ? 'SL' : 'PTO';
+        const res = window.RulesEngine.allocateLeaveCascade(row, primaryType, mins, maxMin, emp, st.leaveLedger, cyc, i);
+        U.push(cyc);
+        row.slMin = res.slMin;
+        row.ptoMin = res.ptoMin;
+        row.lwpMin = res.lwpMin;
+        if (res.cascaded) {
+          const parts = [];
+          if (res.addPri > 0) parts.push(`${f.minToHHMM(res.addPri)} ${res.priLabel}`);
+          if (res.addSec > 0) parts.push(`${f.minToHHMM(res.addSec)} ${res.secLabel}`);
+          if (res.addLwp > 0) parts.push(`${f.minToHHMM(res.addLwp)} LWP`);
+          f.toast(`${res.priLabel} balance exhausted — auto-allocated: ${parts.join(' + ')}.`);
+        }
+        window.Views.timesheet(container);
+        return;
       }
       U.push(cyc);
-      cyc.timecards[i][field] = mins > 0 ? mins : 0;
+      row[field] = mins > 0 ? mins : 0;
       window.Views.timesheet(container);
     });
   });
@@ -505,9 +520,23 @@ window.Views.timesheet = function (container) {
         const row = cyc.timecards[i];
         const emp = st.employees.find(e => String(e.empId) === String(row.empId));
         const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, st.rules);
-        if (val === 'PTO' && !Number(row.ptoMin)) row.ptoMin = maxMin;
-        if (val === 'SL' && !Number(row.slMin)) row.slMin = maxMin;
-        if (val === 'LWP' && !Number(row.lwpMin)) row.lwpMin = maxMin;
+        if ((val === 'PTO' && !Number(row.ptoMin)) || (val === 'SL' && !Number(row.slMin))) {
+          const res = window.RulesEngine.allocateLeaveCascade(row, val, maxMin, maxMin, emp, st.leaveLedger, cyc, i);
+          row.slMin = res.slMin;
+          row.ptoMin = res.ptoMin;
+          row.lwpMin = res.lwpMin;
+          if (res.addPri === 0 && res.addSec === 0 && res.addLwp > 0) row.status = 'LWP';
+          else if (res.addPri === 0 && res.addSec > 0) row.status = res.secLabel;
+          if (res.cascaded) {
+            const parts = [];
+            if (res.addPri > 0) parts.push(`${f.minToHHMM(res.addPri)} ${res.priLabel}`);
+            if (res.addSec > 0) parts.push(`${f.minToHHMM(res.addSec)} ${res.secLabel}`);
+            if (res.addLwp > 0) parts.push(`${f.minToHHMM(res.addLwp)} LWP`);
+            f.toast(`${res.priLabel} balance exhausted — auto-allocated: ${parts.join(' + ')}.`);
+          }
+        } else if (val === 'LWP' && !Number(row.lwpMin)) {
+          row.lwpMin = maxMin;
+        }
       }
       window.Views.timesheet(container);
     });

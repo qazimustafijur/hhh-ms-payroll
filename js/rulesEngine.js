@@ -57,6 +57,109 @@ window.RulesEngine = {
     return Math.max(60, workMin - offset);
   },
 
+  getLeaveCategory(emp, leaveLedger) {
+    if (!emp) return 'Non-exempt';
+    const rec = (leaveLedger || []).find(r => String(r.EmpID) === String(emp.empId));
+    if (rec && rec.Category) return String(rec.Category);
+    return /executive|management/i.test(String(emp.designation || '')) ? 'Exempt' : 'Non-exempt';
+  },
+
+  getLeaveEntitlementMin(emp, leaveLedger) {
+    const cat = this.getLeaveCategory(emp, leaveLedger);
+    if (cat === 'Exempt') return { cat, ptoMin: 48 * 60, slMin: 40 * 60 };
+    if (cat === 'Exempt - Probation') return { cat, ptoMin: 24 * 60, slMin: 40 * 60 };
+    return { cat, ptoMin: 0, slMin: 0 };
+  },
+
+  /**
+   * Computes remaining annual PTO & SL balance (in minutes) for an employee,
+   * combining saved leaveLedger + activeCycle.timecards (deduped by empId|date|type).
+   * Pass excludeRowIdx to ignore the row currently being edited.
+   */
+  getLeaveBalancesMin(emp, leaveLedger, activeCycle, excludeRowIdx = -1) {
+    const ent = this.getLeaveEntitlementMin(emp, leaveLedger);
+    if (!emp) return { cat: 'Non-exempt', ptoEntMin: 0, slEntMin: 0, ptoRemMin: 0, slRemMin: 0 };
+    const empIdStr = String(emp.empId);
+    const seen = new Set();
+    let ptoConsMin = 0;
+    let slConsMin = 0;
+
+    (leaveLedger || []).forEach(r => {
+      if (String(r.EmpID) !== empIdStr) return;
+      const type = String(r.LeaveType || '').toUpperCase();
+      const mins = Math.round(Number(r.Hours || 0) * 60);
+      if (mins <= 0) return;
+      const key = `${empIdStr}|${r.Date}|${type}`;
+      seen.add(key);
+      if (type === 'PTO') ptoConsMin += mins;
+      if (type === 'SL') slConsMin += mins;
+    });
+
+    if (activeCycle && Array.isArray(activeCycle.timecards)) {
+      activeCycle.timecards.forEach((t, idx) => {
+        if (idx === excludeRowIdx) return;
+        if (String(t.empId) !== empIdStr) return;
+        const ptoM = Number(t.ptoMin || 0) || (t.status === 'PTO' ? 480 : 0);
+        const slM = Number(t.slMin || 0) || (t.status === 'SL' ? 480 : 0);
+        if (ptoM > 0) {
+          const k = `${empIdStr}|${t.date}|PTO`;
+          if (!seen.has(k)) { seen.add(k); ptoConsMin += ptoM; }
+        }
+        if (slM > 0) {
+          const k = `${empIdStr}|${t.date}|SL`;
+          if (!seen.has(k)) { seen.add(k); slConsMin += slM; }
+        }
+      });
+    }
+
+    return {
+      cat: ent.cat,
+      ptoEntMin: ent.ptoMin,
+      slEntMin: ent.slMin,
+      ptoRemMin: Math.max(0, ent.ptoMin - ptoConsMin),
+      slRemMin: Math.max(0, ent.slMin - slConsMin)
+    };
+  },
+
+  /**
+   * Auto-cascade leave allocation:
+   * - primaryType='SL':  SL -> PTO -> LWP
+   * - primaryType='PTO': PTO -> SL -> LWP
+   */
+  allocateLeaveCascade(row, primaryType, reqMin, maxDailyMin, emp, leaveLedger, activeCycle, excludeRowIdx = -1) {
+    const bal = this.getLeaveBalancesMin(emp, leaveLedger, activeCycle, excludeRowIdx);
+    const isSL = primaryType === 'SL';
+    const priKey = isSL ? 'slMin' : 'ptoMin';
+    const secKey = isSL ? 'ptoMin' : 'slMin';
+    const priRem = isSL ? bal.slRemMin : bal.ptoRemMin;
+    const secRem = isSL ? bal.ptoRemMin : bal.slRemMin;
+    const existingSec = Number(row[secKey] || 0);
+    const existingLwp = Number(row.lwpMin || 0);
+
+    const priCap = Math.max(0, Math.min(priRem, maxDailyMin - existingSec));
+    const addPri = Math.min(reqMin, priCap);
+    let left = reqMin - addPri;
+
+    const secCap = Math.max(0, Math.min(secRem, maxDailyMin - addPri - existingSec));
+    const addSec = left > 0 ? Math.min(left, secCap) : 0;
+    left -= addSec;
+
+    const addLwp = left > 0 ? left : 0;
+    const cascaded = addSec > 0 || addLwp > 0;
+
+    return {
+      [priKey]: addPri,
+      [secKey]: existingSec + addSec,
+      lwpMin: existingLwp + addLwp,
+      addPri,
+      addSec,
+      addLwp,
+      cascaded,
+      priLabel: isSL ? 'SL' : 'PTO',
+      secLabel: isSL ? 'PTO' : 'SL'
+    };
+  },
+
   /**
    * Compute metrics for a single daily timecard row.
    * Late In / Early Out are OFF by default for BOTH Hourly workers and Executives;
