@@ -18,7 +18,8 @@ window.DEMO_DATA = {
     working_days_per_cycle: 12,
     show_exec_calc_default: true,
     max_leave_offset_minutes: 60,
-    max_leave_daily_minutes: 0
+    max_leave_daily_minutes: 0,
+    company_holidays_json: '[]'
   },
   employees: [
     {

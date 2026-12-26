@@ -10,6 +10,7 @@ window.Views.rules = function (container) {
   const isAdmin = window.Auth.hasRole('ADMIN');
   const r = st.rules || {};
   const users = st.users || [];
+  const holidays = window.RulesEngine ? window.RulesEngine.getCompanyHolidays(r) : [];
 
   container.innerHTML = `
     ${isAdmin ? `
@@ -124,6 +125,47 @@ window.Views.rules = function (container) {
       ${isAdmin ? `<button id="saveRulesBtn" class="btn btn-primary btn-sm mt-sm">Save Rules</button>` : `<p class="tiny muted mt-sm">Admin role required to edit global rules.</p>`}
     </div>
 
+    <div class="card mb-sm">
+      <div class="row between wrap gap-sm mb-sm">
+        <div>
+          <h3 class="card-title" style="margin:0;">Company Holiday Leave Dates (Paid Leave Days)</h3>
+          <div class="tiny muted">No predefined holidays. Add dates you want treated as paid holiday leave (e.g. Christmas Day). Only employees with <strong>Eligible for Company Holiday Leave</strong> checked in Employee Settings receive this automatically on unpunched days—without using SL/PTO/LWP.</div>
+        </div>
+      </div>
+
+      ${isAdmin ? `
+        <div class="form-grid mb-sm" style="padding:10px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;">
+          <div class="field"><label>Holiday Date</label><input id="holDate" type="date" class="input input-sm" /></div>
+          <div class="field"><label>Holiday Name</label><input id="holName" type="text" class="input input-sm" placeholder="e.g. Christmas Day" /></div>
+          <div class="field">
+            <label>Paid Hours (HH:MM, optional)</label>
+            <input id="holHours" type="text" inputmode="numeric" class="input input-sm" placeholder="Blank = Emp Shift" />
+          </div>
+          <div class="field" style="justify-content:flex-end;">
+            <button id="addHolidayBtn" class="btn btn-primary btn-sm">+ Add Holiday Date</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Holiday Name</th><th>Paid Hours</th>${isAdmin ? '<th>Action</th>' : ''}</tr>
+          </thead>
+          <tbody>
+            ${holidays.length ? holidays.map(h => `
+              <tr>
+                <td><strong>${f.esc(h.date)}</strong></td>
+                <td>${f.esc(h.name)}</td>
+                <td>${h.paidMinutes > 0 ? f.minToHHMM(h.paidMinutes) : '<span class="tiny muted">Employee shift (auto)</span>'}</td>
+                ${isAdmin ? `<td><button class="btn btn-danger btn-sm" data-hol-del="${f.esc(h.date)}">Remove</button></td>` : ''}
+              </tr>
+            `).join('') : `<tr><td colspan="${isAdmin ? 4 : 3}" class="muted">No holiday leave dates configured yet.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     ${isAdmin ? `
       <div class="card">
         <h3 class="card-title">Yearly Database Management (Private Admin-Only Google Sheet)</h3>
@@ -183,6 +225,47 @@ window.Views.rules = function (container) {
         st.users = users.filter(u => u.email !== email);
         window.Views.rules(container);
         f.toast(`Removed ${email}.`);
+      } catch (e) { f.toast(e.message, true); }
+    });
+  });
+
+  // Company Holiday Leave Add / Remove (persisted to Rules_Config.company_holidays_json)
+  const saveHolidaysList = async (nextList, msg) => {
+    const json = JSON.stringify(nextList);
+    await window.API.call('saveRules', { rules: { company_holidays_json: json } });
+    st.rules = Object.assign({}, st.rules, { company_holidays_json: json });
+    window.Views.rules(container);
+    f.toast(msg);
+  };
+
+  document.getElementById('addHolidayBtn')?.addEventListener('click', async () => {
+    try {
+      const date = String(document.getElementById('holDate').value || '').trim();
+      const name = String(document.getElementById('holName').value || '').trim();
+      const rawHrs = String(document.getElementById('holHours').value || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return f.toast('Select a valid holiday date.', true);
+      if (!name) return f.toast('Enter a holiday name (e.g. Christmas Day).', true);
+      let paidMinutes = 0;
+      if (rawHrs) {
+        const m = rawHrs.match(/^(\d{1,2}):(\d{1,2})$/);
+        if (m) paidMinutes = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+        else if (/^\d{1,2}$/.test(rawHrs)) paidMinutes = parseInt(rawHrs, 10) * 60;
+        else return f.toast('Use HH:MM format for Paid Hours (e.g. 08:00), or leave blank for Auto.', true);
+      }
+      const next = holidays.filter(h => h.date !== date);
+      next.push({ date, name, paidMinutes });
+      next.sort((a, b) => a.date.localeCompare(b.date));
+      await saveHolidaysList(next, `Saved holiday: ${name} (${date}).`);
+    } catch (e) { f.toast(e.message, true); }
+  });
+
+  document.querySelectorAll('[data-hol-del]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const date = btn.dataset.holDel;
+      if (!confirm(`Remove holiday date ${date}?`)) return;
+      try {
+        const next = holidays.filter(h => h.date !== date);
+        await saveHolidaysList(next, `Removed holiday ${date}.`);
       } catch (e) { f.toast(e.message, true); }
     });
   });

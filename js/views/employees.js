@@ -242,6 +242,7 @@ window.Views.employees = function (container) {
         <label class="tiny"><input type="checkbox" id="emNoPunch" ${e.exceptionFlags?.noPunchRequired ? 'checked' : ''} /> No Punch Required (Mgmt / Home Office)</label>
         <label class="tiny"><input type="checkbox" id="emSatRelax" ${e.exceptionFlags?.satRelaxed ? 'checked' : ''} /> Relaxed Saturday Out</label>
         <label class="tiny"><input type="checkbox" id="emSalesOut" ${e.exceptionFlags?.salesManualOut ? 'checked' : ''} /> Sales (Cloud IN / Manual OUT)</label>
+        <label class="tiny"><input type="checkbox" id="emHolidayEligible" ${e.exceptionFlags?.holidayEligible ? 'checked' : ''} /> <strong>Eligible for Company Holiday Leave</strong></label>
         <label class="tiny row gap-xs">Meal/break deduction (min/day, calc'd in summary): <input type="number" id="emMealMin" min="0" max="240" class="input input-sm" style="width:68px;text-align:right;" value="${e.exceptionFlags?.mealDeductMinutes !== undefined ? Number(e.exceptionFlags.mealDeductMinutes || 0) : (e.exceptionFlags?.hourlyMealDeduct30 ? 30 : 0)}" /></label>
       </div>
 
@@ -279,6 +280,7 @@ window.Views.employees = function (container) {
               noPunchRequired: document.getElementById('emNoPunch').checked,
               satRelaxed: document.getElementById('emSatRelax').checked,
               salesManualOut: document.getElementById('emSalesOut').checked,
+              holidayEligible: document.getElementById('emHolidayEligible').checked,
               mealDeductMinutes: Math.max(0, Math.round(Number(document.getElementById('emMealMin').value || 0))),
               hourlyMealDeduct30: Math.max(0, Math.round(Number(document.getElementById('emMealMin').value || 0))) > 0,
               splitConfig: {
@@ -341,6 +343,7 @@ window.Views.employees = function (container) {
         ${triSelect('beNoPunch', 'No Punch Required')}
         ${triSelect('beSatRelax', 'Relaxed Saturday Out')}
         ${triSelect('beMeal30', 'Deduct 30m Meal Break')}
+        ${triSelect('beHolidayEligible', 'Holiday Leave Eligible')}
       </div>
 
       <div style="margin-top:12px;padding:10px 12px;background:var(--sky-soft);border:1px solid var(--sky-border);border-radius:8px;">
@@ -385,6 +388,7 @@ window.Views.employees = function (container) {
             flags.noPunchRequired = triApply(flags.noPunchRequired, 'beNoPunch');
             flags.satRelaxed = triApply(flags.satRelaxed, 'beSatRelax');
             flags.hourlyMealDeduct30 = triApply(flags.hourlyMealDeduct30, 'beMeal30');
+            flags.holidayEligible = triApply(flags.holidayEligible, 'beHolidayEligible');
             if (newSplit) flags.splitConfig = newSplit;
 
             const payload = {

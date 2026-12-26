@@ -19,7 +19,8 @@ window.Views.approvals = function (container) {
     noPunchRequired: 'No Punch Required',
     satRelaxed: 'Relaxed Saturday Out',
     salesManualOut: 'Sales Manual Out',
-    hourlyMealDeduct30: '30m Meal Deduction'
+    hourlyMealDeduct30: '30m Meal Deduction',
+    holidayEligible: 'Holiday Leave Eligible'
   };
 
   const FIELD_LABELS = {

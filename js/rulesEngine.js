@@ -332,6 +332,39 @@ window.RulesEngine = {
       }
     }
 
+    // Company Holiday Leave (user-defined in Global Rules; opt-in per employee)
+    const holiday = this.getHolidayForDate(row.date, r);
+    const holidayEligible = Boolean(emp?.exceptionFlags?.holidayEligible);
+    let isCompanyHoliday = false;
+    let holidayName = '';
+    if (holiday && holidayEligible && inMin === null && outMin === null &&
+        (status === 'Present' || status === 'Absent' || status === 'Holiday' || status === '')) {
+      isCompanyHoliday = true;
+      holidayName = holiday.name || 'Company Holiday';
+      computedStatus = 'Holiday';
+      lateMin = 0;
+      earlyMin = 0;
+      extraMin = 0;
+      if (Number(holiday.paidMinutes || 0) > 0) {
+        totalMin = Math.round(Number(holiday.paidMinutes));
+      } else {
+        let schedMin = 0;
+        if (emp && emp.schedule) {
+          const dn = this.dayName(row.date);
+          const sched = emp.schedule[dn];
+          if (sched && !sched.off) {
+            const sIn = this.parseTimeToMin(sched.in);
+            let sOut = this.parseTimeToMin(sched.out);
+            if (sIn !== null && sOut !== null) {
+              if (sOut < sIn) sOut += 1440;
+              schedMin = Math.max(0, sOut - sIn);
+            }
+          }
+        }
+        totalMin = schedMin > 0 ? schedMin : 480;
+      }
+    }
+
     const hasManualTotal = row.manualTotalMin !== undefined && row.manualTotalMin !== null && row.manualTotalMin !== '' && Number(row.manualTotalMin) >= 0;
     if (hasManualTotal) {
       totalMin = Math.round(Number(row.manualTotalMin));
@@ -342,11 +375,38 @@ window.RulesEngine = {
       isNight,
       totalMin,
       isTotalOverride: hasManualTotal,
+      isCompanyHoliday,
+      holidayName,
       lateMin,
       earlyMin,
       extraMin,
       noPunchRequired: Boolean(noPunchRequired)
     };
+  },
+
+  getCompanyHolidays(rules) {
+    const raw = rules?.company_holidays_json;
+    if (!raw) return [];
+    let arr = raw;
+    if (typeof raw === 'string') {
+      try { arr = JSON.parse(raw); } catch (e) { return []; }
+    }
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(h => h && /^\d{4}-\d{2}-\d{2}$/.test(String(h.date || '').trim()))
+      .map(h => ({
+        date: String(h.date).trim(),
+        name: String(h.name || 'Company Holiday').trim(),
+        paidMinutes: Math.max(0, Math.round(Number(h.paidMinutes || 0)))
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  },
+
+  getHolidayForDate(dateStr, rules) {
+    const d = String(dateStr || '').trim().slice(0, 10);
+    if (!d) return null;
+    const list = this.getCompanyHolidays(rules);
+    return list.find(h => h.date === d) || null;
   },
 
   getMealDeductMinPerDay(emp) {
@@ -360,7 +420,7 @@ window.RulesEngine = {
   computeExecutiveSummary(rows, emp, rules) {
     const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
     let totalWorkMin = 0, totalExtraMin = 0, totalLateMin = 0, totalEarlyMin = 0;
-    let workedDays = 0, mealDeductDays = 0, ptoMin = 0, slMin = 0, lwpMin = 0;
+    let workedDays = 0, mealDeductDays = 0, holidayDays = 0, holidayMin = 0, ptoMin = 0, slMin = 0, lwpMin = 0;
 
     rows.forEach(row => {
       const c = this.computeRow(row, emp, r);
@@ -368,8 +428,9 @@ window.RulesEngine = {
       totalExtraMin += c.extraMin;
       totalLateMin += c.lateMin;
       totalEarlyMin += c.earlyMin;
-      if (c.totalMin > 0 || row.status === 'PTO' || row.status === 'SL') workedDays++;
-      if (c.totalMin >= 300) mealDeductDays++;
+      if (c.isCompanyHoliday) { holidayDays++; holidayMin += c.totalMin; }
+      if (c.totalMin > 0 || row.status === 'PTO' || row.status === 'SL' || c.isCompanyHoliday) workedDays++;
+      if (c.totalMin >= 300 && !c.isCompanyHoliday) mealDeductDays++;
       ptoMin += Number(row.ptoMin || 0);
       slMin += Number(row.slMin || 0);
       lwpMin += Number(row.lwpMin || 0);
@@ -393,6 +454,8 @@ window.RulesEngine = {
 
     return {
       workedDays,
+      holidayDays,
+      holidayMin,
       totalWorkMin,
       mealDeductMinPerDay,
       mealDeductDays,
@@ -451,6 +514,7 @@ window.RulesEngine = {
       remarkParts.push(`${leBits.join(', ')} → Net ${netStr}${dedStr}`);
     }
     const lvBits = [];
+    if (summary.holidayDays > 0) lvBits.push(`Holiday ${summary.holidayDays}d (${hhmm(summary.holidayMin)})`);
     if (summary.ptoMin > 0) lvBits.push(`PTO ${hhmm(summary.ptoMin)}`);
     if (summary.slMin > 0) lvBits.push(`SL ${hhmm(summary.slMin)}`);
     if (summary.lwpMin > 0) lvBits.push(`LWP ${hhmm(summary.lwpMin)}`);
