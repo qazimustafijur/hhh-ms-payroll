@@ -432,6 +432,7 @@ window.RulesEngine = {
     let totalWorkMin = 0, totalExtraMin = 0, totalLateMin = 0, totalEarlyMin = 0;
     let workedDays = 0, mealDeductDays = 0, holidayDays = 0, holidayMin = 0, ptoMin = 0, slMin = 0, lwpMin = 0;
     const holidayNames = [];
+    const holidayEntries = [];
 
     rows.forEach(row => {
       const c = this.computeRow(row, emp, r);
@@ -444,6 +445,10 @@ window.RulesEngine = {
         holidayMin += c.totalMin;
         const hn = String(c.holidayName || 'Company Holiday').trim();
         if (hn && !holidayNames.includes(hn)) holidayNames.push(hn);
+        const hDate = String(row.date || '').trim();
+        if (!holidayEntries.some(x => x.name === hn && x.date === hDate)) {
+          holidayEntries.push({ name: hn, date: hDate, min: c.totalMin });
+        }
       }
       if (c.totalMin > 0 || row.status === 'PTO' || row.status === 'SL' || c.isCompanyHoliday) workedDays++;
       if (c.totalMin >= 300 && !c.isCompanyHoliday) mealDeductDays++;
@@ -473,6 +478,7 @@ window.RulesEngine = {
       holidayDays,
       holidayMin,
       holidayNames,
+      holidayEntries,
       totalWorkMin,
       mealDeductMinPerDay,
       mealDeductDays,
@@ -532,8 +538,20 @@ window.RulesEngine = {
     }
     const lvBits = [];
     if (summary.holidayDays > 0) {
-      const hLabel = (summary.holidayNames && summary.holidayNames.length) ? summary.holidayNames.join(', ') : `Holiday ${summary.holidayDays}d`;
-      lvBits.push(`${hLabel} (${hhmm(summary.holidayMin)})`);
+      const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const fmtHolDate = (iso) => {
+        const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return String(iso || '');
+        const d = parseInt(m[3], 10);
+        const mon = _months[parseInt(m[2], 10) - 1] || m[2];
+        return `${String(d).padStart(2, '0')} ${mon}, ${m[1]}`;
+      };
+      if (summary.holidayEntries && summary.holidayEntries.length) {
+        lvBits.push(summary.holidayEntries.map(h => h.date ? `${h.name} Leave on ${fmtHolDate(h.date)}` : `${h.name} Leave`).join(', '));
+      } else {
+        const hLabel = (summary.holidayNames && summary.holidayNames.length) ? summary.holidayNames.join(', ') : `Holiday ${summary.holidayDays}d`;
+        lvBits.push(`${hLabel} Leave`);
+      }
     }
     if (summary.ptoMin > 0) lvBits.push(`PTO ${hhmm(summary.ptoMin)}`);
     if (summary.slMin > 0) lvBits.push(`SL ${hhmm(summary.slMin)}`);
