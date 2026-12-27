@@ -25,7 +25,9 @@ window.Views.payroll = function (container) {
   const prSel = window._prSelected;
 
   const emps = st.employees.filter(e => e.company === cyc.company && e.status === 'Active');
-  const rawLines = emps.map(e => window.RulesEngine.computePayrollLine(e, cyc.timecards, st.rules, st.loans, cyc.payrollOverrides[e.empId]));
+  const effRules = window.RulesEngine.getCycleRules(cyc, st.rules);
+  const isFrozen = window.RulesEngine.isCycleFrozen(cyc);
+  const rawLines = emps.map(e => window.RulesEngine.computePayrollLine(e, cyc.timecards, effRules, st.loans, cyc.payrollOverrides[e.empId]));
 
   const lines = S.apply(rawLines, 'payroll', {
     employee: l => l.emp.fullName,
@@ -93,6 +95,7 @@ window.Views.payroll = function (container) {
         </div>
         <div class="row gap-xs wrap">
           ${canEditTotals && undoCount > 0 ? `<button id="prUndoBtn" class="btn btn-soft btn-sm">Undo (${undoCount})</button>` : ''}
+          ${isFrozen ? `<span class="pill pill-sky" title="Rules &amp; holidays are frozen for this cycle; global changes will not affect it.">Rules Frozen</span>` : ''}
           ${!canEditTotals ? `<span class="pill pill-amber">${f.esc(editBadge)}</span>` : `<button id="savePayrollBtn" class="btn btn-soft btn-sm">Save Splits</button>`}
           ${canReturn ? `<button id="returnBtn" class="btn btn-danger btn-sm">Return to Draft</button>` : ''}
           ${canSubmit ? `<button id="submitCycleBtn" class="btn btn-primary btn-sm">Submit to Checker</button>` : ''}
@@ -264,7 +267,13 @@ window.Views.payroll = function (container) {
     }
     const note = prompt(`Optional note for changing status to ${status}:`) || '';
     try {
-      if (canEditTotals) await window.App.saveActiveCycle(true);
+      if (status === 'APPROVED_LOCKED' && !cyc.payrollOverrides.__FROZEN_RULES__) {
+        cyc.payrollOverrides.__FROZEN_RULES__ = {
+          rules: JSON.parse(JSON.stringify(st.rules || {})),
+          frozenAt: new Date().toISOString()
+        };
+      }
+      if (canEditTotals || status === 'APPROVED_LOCKED') await window.App.saveActiveCycle(true);
       await window.API.call('transitionCycleStatus', { cycleId: cyc.cycleId, status, note });
       // Fast in-memory state update (skips redundant full refreshBootstrap + openCycle round-trips)
       cyc.status = status;
@@ -602,7 +611,7 @@ window.Views.payroll = function (container) {
   });
 
   document.getElementById('autoLeaveAdjBtn')?.addEventListener('click', () => {
-    const items = window.RulesEngine.computeCycleEndLeaveAdjustments(cyc, st.employees, st.rules, st.leaveLedger);
+    const items = window.RulesEngine.computeCycleEndLeaveAdjustments(cyc, st.employees, effRules, st.leaveLedger);
     if (!items.length) {
       f.toast('No end-of-cycle leave/extra-hour adjustments needed for this cycle.');
       return;

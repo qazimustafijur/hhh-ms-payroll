@@ -17,6 +17,7 @@ window.Views.reports = function (container) {
   const st = window.AppState;
   const f = window.Fmt;
   const cyc = st.activeCycle;
+  const effRules = window.RulesEngine.getCycleRules(cyc, st.rules);
   if (!cyc) {
     container.innerHTML = `<div class="card"><p class="muted">Select or create a pay cycle from <strong>Dashboard &amp; Cycles</strong> first.</p></div>`;
     return;
@@ -147,7 +148,7 @@ window.Views.reports = function (container) {
       <h4>Total Hours Calculation Summary (${f.esc(emp.fullName)})</h4>
       ${summary.totalMealDeductMin > 0 ? `<div class="calc-row"><span>Meal / Break Deduction (${summary.mealDeductDays}d &times; ${summary.mealDeductMinPerDay}m)</span><strong>-${f.minToHHMM(summary.totalMealDeductMin)}</strong></div>
       <div class="calc-row"><span>Net Worked Hours (after meal ded.)</span><strong>${f.minToHHMM(summary.netWorkMin)}</strong></div>` : ''}
-      <div class="calc-row"><span>Total Extra Hours (&ge; ${st.rules.extra_work_min_minutes || 30} min/day)</span><strong>+${f.minToHHMM(summary.totalExtraMin)}</strong></div>
+      <div class="calc-row"><span>Total Extra Hours (&ge; ${effRules.extra_work_min_minutes || 30} min/day)</span><strong>+${f.minToHHMM(summary.totalExtraMin)}</strong></div>
       <div class="calc-row"><span>Total Late In</span><strong>-${f.minToHHMM(summary.totalLateMin)}</strong></div>
       <div class="calc-row"><span>Total Early Out</span><strong>-${f.minToHHMM(summary.totalEarlyMin)}</strong></div>
       <div class="calc-row"><span>Per-Cycle Exempt Waiver (cushion)</span><strong>+${f.minToHHMM(summary.appliedExemptMin)}</strong></div>
@@ -170,7 +171,7 @@ window.Views.reports = function (container) {
   const renderSingleTimecard = (emp, isLast) => {
     const cols = TIMECARD_COLS.filter(c => activeColSet.has(c.key));
     const rows = tcsInRange.filter(t => String(t.empId) === String(emp.empId));
-    const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, st.rules);
+    const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, effRules);
     const totalPto = rows.reduce((s, r) => s + Number(r.ptoMin || 0), 0);
     const totalSl = rows.reduce((s, r) => s + Number(r.slMin || 0), 0);
     const totalLwp = rows.reduce((s, r) => s + Number(r.lwpMin || 0), 0);
@@ -215,7 +216,7 @@ window.Views.reports = function (container) {
           <thead><tr>${cols.map(col => `<th class="${col.cls}">${f.esc(col.label)}</th>`).join('')}</tr></thead>
           <tbody>
             ${rows.length ? rows.map(r => {
-              const c = window.RulesEngine.computeRow(r, emp, st.rules);
+              const c = window.RulesEngine.computeRow(r, emp, effRules);
               return `<tr>${cols.map(col => `<td class="${col.cls}">${cellVal(r, c, col.key)}</td>`).join('')}</tr>`;
             }).join('') : `<tr><td colspan="${cols.length}" class="muted">No timecard records for this period.</td></tr>`}
           </tbody>
@@ -242,7 +243,7 @@ window.Views.reports = function (container) {
       const colsFull = EXEC_DISC_COLS.filter(c => activeColSet.has(c.key));
       const execRows = tcsInRange.map(r => {
         const emp = empsAll.find(e => e.empId === String(r.empId));
-        return { r, emp, c: window.RulesEngine.computeRow(r, emp, st.rules) };
+        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules) };
       }).filter(x => isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const lateEarly = execRows.filter(x => x.c.status === 'Present' && (x.c.lateMin > 0 || x.c.earlyMin > 0));
@@ -289,7 +290,7 @@ window.Views.reports = function (container) {
       const colsDaily = WORKER_DISC_COLS.filter(c => activeColSet.has(c.key));
       const workerRows = tcsInRange.map(r => {
         const emp = empsAll.find(e => e.empId === String(r.empId));
-        return { r, emp, c: window.RulesEngine.computeRow(r, emp, st.rules) };
+        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules) };
       }).filter(x => !isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const absent = workerRows.filter(x => x.c.status === 'Absent');
@@ -347,7 +348,7 @@ window.Views.reports = function (container) {
               const cells = dates.map(d => {
                 const rec = tcsInRange.find(t => String(t.empId) === String(e.empId) && t.date === d);
                 if (!rec) return `<td class="num muted">OFF</td>`;
-                const c = window.RulesEngine.computeRow(rec, e, st.rules);
+                const c = window.RulesEngine.computeRow(rec, e, effRules);
                 if (c.totalMin > 0) { sumMin += c.totalMin; workedDays += 1; return `<td class="num">${f.minToHHMM(c.totalMin)}</td>`; }
                 const tag = c.status === 'Absent' ? 'ABSENT' : c.status === 'In Punch Miss' ? 'IN MP' : c.status === 'Out Punch Miss' ? 'OUT MP' : c.status === 'Missed Punch' ? 'MP' : c.status;
                 return `<td class="num muted">${f.esc(tag)}</td>`;
@@ -375,7 +376,7 @@ window.Views.reports = function (container) {
         const cells = dates.map(d => {
           const rec = tcsInRange.find(t => String(t.empId) === String(e.empId) && t.date === d);
           if (!rec) return '<td>-</td>';
-          const c = window.RulesEngine.computeRow(rec, e, st.rules);
+          const c = window.RulesEngine.computeRow(rec, e, effRules);
           sum += c.totalMin;
           return `<td class="num">${c.totalMin > 0 ? f.minToHHMM(c.totalMin) : f.esc(c.status)}</td>`;
         }).join('');
@@ -525,7 +526,7 @@ window.Views.reports = function (container) {
     let count = 0;
     targetEmps.forEach((emp, i) => {
       const rows = tcsInRange.filter(t => String(t.empId) === String(emp.empId));
-      const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, st.rules);
+      const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, effRules);
       const totalPto = rows.reduce((s, r) => s + Number(r.ptoMin || 0), 0);
       const totalSl = rows.reduce((s, r) => s + Number(r.slMin || 0), 0);
       const totalLwp = rows.reduce((s, r) => s + Number(r.lwpMin || 0), 0);
@@ -539,7 +540,7 @@ window.Views.reports = function (container) {
       }[key] ?? '');
 
       const body = rows.map(r => {
-        const c = window.RulesEngine.computeRow(r, emp, st.rules);
+        const c = window.RulesEngine.computeRow(r, emp, effRules);
         return cols.map(col => valFor(r, c, col.key));
       });
       const foot = cols.map((col, idx) => {
@@ -559,7 +560,7 @@ window.Views.reports = function (container) {
           { label: `Meal / Break Deduction (${summary.mealDeductDays}d x ${summary.mealDeductMinPerDay}m)`, value: '-' + f.minToHHMM(summary.totalMealDeductMin) },
           { label: 'Net Worked Hours (after meal ded.)', value: f.minToHHMM(summary.netWorkMin) }
         ] : []),
-        { label: `Total Extra Hours (>= ${st.rules.extra_work_min_minutes || 30} min/day)`, value: '+' + f.minToHHMM(summary.totalExtraMin) },
+        { label: `Total Extra Hours (>= ${effRules.extra_work_min_minutes || 30} min/day)`, value: '+' + f.minToHHMM(summary.totalExtraMin) },
         { label: 'Total Late In', value: '-' + f.minToHHMM(summary.totalLateMin) },
         { label: 'Total Early Out', value: '-' + f.minToHHMM(summary.totalEarlyMin) },
         { label: 'Per-Cycle Exempt Waiver', value: '+' + f.minToHHMM(summary.appliedExemptMin) },

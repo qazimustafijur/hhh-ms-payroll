@@ -23,6 +23,7 @@ window.Views.timesheet = function (container) {
   const canLockDay = !locked && window.Auth.hasRole('CHECKER');
   const canUnlockDay = !locked && window.Auth.hasRole('APPROVER');
   const canSubmitToChecker = window.Auth.hasRole('MAKER') && cyc.status === 'DRAFT';
+  const effRules = window.RulesEngine.getCycleRules(cyc, st.rules);
   const lockMsg = cyc.status === 'APPROVED_LOCKED'
     ? 'Approved & Locked (Approver/Admin only)'
     : 'Submitted to Checker (Maker is view-only)';
@@ -59,7 +60,7 @@ window.Views.timesheet = function (container) {
 
   const rawEntries = rows.map((t, i) => {
     const emp = st.employees.find(e => e.empId === String(t.empId));
-    const c = window.RulesEngine.computeRow(t, emp, st.rules);
+    const c = window.RulesEngine.computeRow(t, emp, effRules);
     return { t, i, emp, c };
   }).filter(({ t, emp, c }) => {
     if (tf.q) {
@@ -109,7 +110,7 @@ window.Views.timesheet = function (container) {
     let totalMin = 0, lateMin = 0, earlyMin = 0, extraMin = 0;
     list.forEach(t => {
       const emp = st.employees.find(e => e.empId === String(t.empId));
-      const c = window.RulesEngine.computeRow(t, emp, st.rules);
+      const c = window.RulesEngine.computeRow(t, emp, effRules);
       totalMin += c.totalMin || 0;
       lateMin += c.lateMin || 0;
       earlyMin += c.earlyMin || 0;
@@ -156,7 +157,7 @@ window.Views.timesheet = function (container) {
             <tbody>
               ${preview.rows.map((t, i) => {
                 const emp = st.employees.find(e => e.empId === String(t.empId));
-                const c = window.RulesEngine.computeRow(t, emp, st.rules);
+                const c = window.RulesEngine.computeRow(t, emp, effRules);
                 return `
                   <tr>
                     <td><input type="checkbox" data-pv-sel="${i}" ${pvSel.has(i) ? 'checked' : ''} /></td>
@@ -314,7 +315,7 @@ window.Views.timesheet = function (container) {
               (() => {
                 const renderRow = ({ t, i, c }) => {
                 const rowEmp = st.employees.find(e => String(e.empId) === String(t.empId));
-                const maxLeaveStr = f.minToHHMM(window.RulesEngine.getMaxDailyLeaveMin(t.date, rowEmp, st.rules));
+                const maxLeaveStr = f.minToHHMM(window.RulesEngine.getMaxDailyLeaveMin(t.date, rowEmp, effRules));
                 const isRowLocked = t.dayStatus === 'CHECKED_LOCKED';
                 const rowDis = locked || (isRowLocked && !canUnlockDay);
                 return `
@@ -643,7 +644,7 @@ window.Views.timesheet = function (container) {
       const row = cyc.timecards[i];
       if ((field === 'ptoMin' || field === 'slMin') && mins > 0) {
         const emp = st.employees.find(e => String(e.empId) === String(row.empId));
-        const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, st.rules);
+        const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, effRules);
         const otherMin = Number(field === 'ptoMin' ? row.slMin : row.ptoMin) || 0;
         if (mins > maxMin) {
           f.toast(`Max daily SL/PTO for this day is ${f.minToHHMM(maxMin)}. Adjust limit in Rules & Setup.`, true);
@@ -685,7 +686,7 @@ window.Views.timesheet = function (container) {
       if (el.dataset.f === 'status') {
         const row = cyc.timecards[i];
         const emp = st.employees.find(e => String(e.empId) === String(row.empId));
-        const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, st.rules);
+        const maxMin = window.RulesEngine.getMaxDailyLeaveMin(row.date, emp, effRules);
         if ((val === 'PTO' && !Number(row.ptoMin)) || (val === 'SL' && !Number(row.slMin))) {
           const res = window.RulesEngine.allocateLeaveCascade(row, val, maxMin, maxMin, emp, st.leaveLedger, cyc, i);
           row.slMin = res.slMin;

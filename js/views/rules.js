@@ -141,8 +141,9 @@ window.Views.rules = function (container) {
             <label>Paid Hours (HH:MM, optional)</label>
             <input id="holHours" type="text" inputmode="numeric" class="input input-sm" placeholder="Blank = Emp Shift" />
           </div>
-          <div class="field" style="justify-content:flex-end;">
+          <div class="field" style="justify-content:flex-end;display:flex;flex-direction:row;gap:6px;align-items:flex-end;">
             <button id="addHolidayBtn" class="btn btn-primary btn-sm">+ Add Holiday Date</button>
+            <button id="cancelHolidayEditBtn" class="btn btn-soft btn-sm" style="display:none;">Cancel</button>
           </div>
         </div>
       ` : ''}
@@ -158,7 +159,7 @@ window.Views.rules = function (container) {
                 <td><strong>${f.esc(h.date)}</strong></td>
                 <td>${f.esc(h.name)}</td>
                 <td>${h.paidMinutes > 0 ? f.minToHHMM(h.paidMinutes) : '<span class="tiny muted">Employee shift (auto)</span>'}</td>
-                ${isAdmin ? `<td><button class="btn btn-danger btn-sm" data-hol-del="${f.esc(h.date)}">Remove</button></td>` : ''}
+                ${isAdmin ? `<td class="row gap-xs"><button class="btn btn-soft btn-sm" data-hol-edit="${f.esc(h.date)}">Edit</button><button class="btn btn-danger btn-sm" data-hol-del="${f.esc(h.date)}">Remove</button></td>` : ''}
               </tr>
             `).join('') : `<tr><td colspan="${isAdmin ? 4 : 3}" class="muted">No holiday leave dates configured yet.</td></tr>`}
           </tbody>
@@ -238,6 +239,37 @@ window.Views.rules = function (container) {
     f.toast(msg);
   };
 
+  let editingHolidayDate = null;
+  const resetHolidayForm = () => {
+    editingHolidayDate = null;
+    const dEl = document.getElementById('holDate');
+    const nEl = document.getElementById('holName');
+    const hEl = document.getElementById('holHours');
+    const bEl = document.getElementById('addHolidayBtn');
+    const cEl = document.getElementById('cancelHolidayEditBtn');
+    if (dEl) dEl.value = '';
+    if (nEl) nEl.value = '';
+    if (hEl) hEl.value = '';
+    if (bEl) bEl.textContent = '+ Add Holiday Date';
+    if (cEl) cEl.style.display = 'none';
+  };
+
+  document.getElementById('cancelHolidayEditBtn')?.addEventListener('click', resetHolidayForm);
+
+  document.querySelectorAll('[data-hol-edit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = holidays.find(h => h.date === btn.dataset.holEdit);
+      if (!target) return;
+      editingHolidayDate = target.date;
+      document.getElementById('holDate').value = target.date;
+      document.getElementById('holName').value = target.name || '';
+      document.getElementById('holHours').value = target.paidMinutes > 0 ? f.minToHHMM(target.paidMinutes) : '';
+      document.getElementById('addHolidayBtn').textContent = 'Update Holiday';
+      document.getElementById('cancelHolidayEditBtn').style.display = '';
+      document.getElementById('holName').focus();
+    });
+  });
+
   document.getElementById('addHolidayBtn')?.addEventListener('click', async () => {
     try {
       const date = String(document.getElementById('holDate').value || '').trim();
@@ -252,10 +284,12 @@ window.Views.rules = function (container) {
         else if (/^\d{1,2}$/.test(rawHrs)) paidMinutes = parseInt(rawHrs, 10) * 60;
         else return f.toast('Use HH:MM format for Paid Hours (e.g. 08:00), or leave blank for Auto.', true);
       }
-      const next = holidays.filter(h => h.date !== date);
+      const next = holidays.filter(h => h.date !== date && h.date !== editingHolidayDate);
       next.push({ date, name, paidMinutes });
       next.sort((a, b) => a.date.localeCompare(b.date));
-      await saveHolidaysList(next, `Saved holiday: ${name} (${date}).`);
+      const verb = editingHolidayDate ? 'Updated' : 'Saved';
+      editingHolidayDate = null;
+      await saveHolidaysList(next, `${verb} holiday: ${name} (${date}).`);
     } catch (e) { f.toast(e.message, true); }
   });
 

@@ -384,6 +384,16 @@ window.RulesEngine = {
     };
   },
 
+  getCycleRules(cyc, liveRules) {
+    const snap = cyc && cyc.payrollOverrides && cyc.payrollOverrides.__FROZEN_RULES__;
+    if (snap && snap.rules && typeof snap.rules === 'object') return snap.rules;
+    return liveRules || {};
+  },
+
+  isCycleFrozen(cyc) {
+    return Boolean(cyc && cyc.payrollOverrides && cyc.payrollOverrides.__FROZEN_RULES__);
+  },
+
   getCompanyHolidays(rules) {
     const raw = rules?.company_holidays_json;
     if (!raw) return [];
