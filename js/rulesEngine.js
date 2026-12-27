@@ -421,6 +421,7 @@ window.RulesEngine = {
     const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
     let totalWorkMin = 0, totalExtraMin = 0, totalLateMin = 0, totalEarlyMin = 0;
     let workedDays = 0, mealDeductDays = 0, holidayDays = 0, holidayMin = 0, ptoMin = 0, slMin = 0, lwpMin = 0;
+    const holidayNames = [];
 
     rows.forEach(row => {
       const c = this.computeRow(row, emp, r);
@@ -428,7 +429,12 @@ window.RulesEngine = {
       totalExtraMin += c.extraMin;
       totalLateMin += c.lateMin;
       totalEarlyMin += c.earlyMin;
-      if (c.isCompanyHoliday) { holidayDays++; holidayMin += c.totalMin; }
+      if (c.isCompanyHoliday) {
+        holidayDays++;
+        holidayMin += c.totalMin;
+        const hn = String(c.holidayName || 'Company Holiday').trim();
+        if (hn && !holidayNames.includes(hn)) holidayNames.push(hn);
+      }
       if (c.totalMin > 0 || row.status === 'PTO' || row.status === 'SL' || c.isCompanyHoliday) workedDays++;
       if (c.totalMin >= 300 && !c.isCompanyHoliday) mealDeductDays++;
       ptoMin += Number(row.ptoMin || 0);
@@ -456,6 +462,7 @@ window.RulesEngine = {
       workedDays,
       holidayDays,
       holidayMin,
+      holidayNames,
       totalWorkMin,
       mealDeductMinPerDay,
       mealDeductDays,
@@ -514,7 +521,10 @@ window.RulesEngine = {
       remarkParts.push(`${leBits.join(', ')} → Net ${netStr}${dedStr}`);
     }
     const lvBits = [];
-    if (summary.holidayDays > 0) lvBits.push(`Holiday ${summary.holidayDays}d (${hhmm(summary.holidayMin)})`);
+    if (summary.holidayDays > 0) {
+      const hLabel = (summary.holidayNames && summary.holidayNames.length) ? summary.holidayNames.join(', ') : `Holiday ${summary.holidayDays}d`;
+      lvBits.push(`${hLabel} (${hhmm(summary.holidayMin)})`);
+    }
     if (summary.ptoMin > 0) lvBits.push(`PTO ${hhmm(summary.ptoMin)}`);
     if (summary.slMin > 0) lvBits.push(`SL ${hhmm(summary.slMin)}`);
     if (summary.lwpMin > 0) lvBits.push(`LWP ${hhmm(summary.lwpMin)}`);
@@ -592,6 +602,9 @@ window.RulesEngine = {
     return { emp, summary, gross,
       lateEarlyDeductionAmount: lateEarlyDed,
       mealDeductionAmount: mealDed,
-      calcRemarks, autoAdj, manualAdj, loanDeduct, payable, payroll, check, cash, remarks: override.remarks || '' };
+      calcRemarks,
+      fullRemarks: [calcRemarks, String(override.remarks || '').trim()].filter(Boolean).join(' · '),
+      autoAdj, manualAdj, loanDeduct, payable, payroll, check, cash,
+      remarks: String(override.remarks || '') };
   }
 };

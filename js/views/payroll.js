@@ -63,6 +63,7 @@ window.Views.payroll = function (container) {
   const canCheck = window.Auth.hasRole('CHECKER') && (cyc.status === 'DRAFT' || cyc.status === 'SUBMITTED');
   const canApprove = window.Auth.hasRole('APPROVER') && (cyc.status === 'CHECKED' || cyc.status === 'SUBMITTED' || cyc.status === 'DRAFT');
   const canReturn = window.Auth.hasRole('CHECKER') && cyc.status !== 'DRAFT';
+  const cycleNotes = String((cyc.payrollOverrides.__CYCLE_NOTES__ && cyc.payrollOverrides.__CYCLE_NOTES__.text) || '');
 
   const editBadge = !canEditTotals
     ? (isApproved
@@ -156,12 +157,21 @@ window.Views.payroll = function (container) {
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="payroll" value="${l.payroll}" ${!canEditTotals ? 'disabled' : ''} /></td>
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="check" value="${l.check}" ${!canEditTotals ? 'disabled' : ''} /></td>
                 <td class="num"><strong>${f.money(l.cash)}</strong>${neg ? `<div><span class="pill pill-red">Over-split</span></div>` : ''}</td>
-                <td class="tiny muted" style="min-width:170px;max-width:260px;">${f.esc(l.calcRemarks || '')}</td>
+                <td style="min-width:190px;max-width:280px;">
+                  ${l.calcRemarks ? `<div class="tiny muted" style="margin-bottom:4px;">${f.esc(l.calcRemarks)}</div>` : ''}
+                  <input type="text" class="input input-sm" style="width:100%;" data-po-text="${f.esc(l.emp.empId)}" data-f="remarks" placeholder="Add remark..." value="${f.esc(l.remarks || '')}" ${!canEditTotals ? 'disabled' : ''} />
+                </td>
               </tr>`;
             }).join('')}
           </tbody>
         </table>
       </div>
+    </div>
+
+    <div class="card mt-sm">
+      <h3 class="card-title" style="margin-bottom:8px;">Salary Sheet Notes</h3>
+      <textarea id="prCycleNotes" class="input" rows="3" style="width:100%;resize:vertical;" placeholder="Write general notes for this pay cycle (e.g. holiday details, bonus approvals, pending adjustments)..." ${!canEditTotals ? 'disabled' : ''}>${f.esc(cycleNotes)}</textarea>
+      <div class="tiny muted mt-xs">Saved for this pay cycle only. Included at the bottom of exported Excel, PDF, and printed Final Salary Sheets.</div>
     </div>
   `;
 
@@ -229,6 +239,20 @@ window.Views.payroll = function (container) {
         cyc.payrollOverrides[id][el.dataset.f] = Number(el.value || 0);
         window.Views.payroll(container);
       });
+    });
+    document.querySelectorAll('[data-po-text]').forEach(el => {
+      el.addEventListener('change', () => {
+        U.push(cyc);
+        const id = el.dataset.poText;
+        cyc.payrollOverrides[id] = cyc.payrollOverrides[id] || {};
+        cyc.payrollOverrides[id][el.dataset.f] = String(el.value || '').trim();
+        f.toast('Remark updated (click Save Splits to save to Sheet).');
+      });
+    });
+    document.getElementById('prCycleNotes')?.addEventListener('change', (ev) => {
+      U.push(cyc);
+      cyc.payrollOverrides.__CYCLE_NOTES__ = { text: String(ev.target.value || '').trim() };
+      f.toast('Notes updated (click Save Splits to save to Sheet).');
     });
   }
 
@@ -368,7 +392,7 @@ window.Views.payroll = function (container) {
             r2(l.payroll),
             r2(l.check),
             { formula: `ROUND(J${rIdx}-K${rIdx}-L${rIdx},2)`, result: r2(l.cash) },
-            l.calcRemarks || ''
+            l.fullRemarks || l.calcRemarks || ''
           ];
           row.height = 19;
           const zebra = idx % 2 === 1 ? 'FFF7FBFA' : 'FFFFFFFF';
@@ -422,6 +446,26 @@ window.Views.payroll = function (container) {
         if (c >= 7 && c <= 13) cell.numFmt = moneyFmt;
       }
 
+      // Cycle Notes (ExcelJS)
+      const latestNotes = String(document.getElementById('prCycleNotes')?.value ?? cycleNotes ?? '').trim();
+      if (latestNotes) {
+        rIdx += 2;
+        ws.mergeCells(`A${rIdx}:N${rIdx}`);
+        const nh = ws.getCell(`A${rIdx}`);
+        nh.value = 'Notes';
+        nh.font = fontBase({ size: 11, bold: true, color: { argb: 'FF1F5135' } });
+        nh.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F4EA' } };
+        for (let c = 1; c <= 14; c++) ws.getCell(rIdx, c).border = borderAll;
+        rIdx++;
+        ws.mergeCells(`A${rIdx}:N${rIdx}`);
+        const nb = ws.getCell(`A${rIdx}`);
+        nb.value = latestNotes;
+        nb.font = fontBase({ size: 10 });
+        nb.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
+        ws.getRow(rIdx).height = Math.max(30, Math.ceil(latestNotes.length / 95) * 16);
+        for (let c = 1; c <= 14; c++) ws.getCell(rIdx, c).border = borderAll;
+      }
+
       // PaperlessGo Signature Footer
       rIdx += 3;
       const pgoRow = ws.getRow(rIdx);
@@ -461,7 +505,7 @@ window.Views.payroll = function (container) {
       const aoa = [
         [`${coFull} — Final Salary & Wages Sheet`],
         ['Emp ID', 'Employee', 'Shift', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adjustment', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash', 'Remarks'],
-        ...rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, r2(l.emp.rate), r2(l.gross), r2(l.manualAdj), r2(l.loanDeduct), r2(l.payable), r2(l.payroll), r2(l.check), r2(l.cash), l.calcRemarks || ''])
+        ...rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, r2(l.emp.rate), r2(l.gross), r2(l.manualAdj), r2(l.loanDeduct), r2(l.payable), r2(l.payroll), r2(l.check), r2(l.cash), l.fullRemarks || l.calcRemarks || ''])
       ];
       const ws = window.XLSX.utils.aoa_to_sheet(aoa);
       const wb = window.XLSX.utils.book_new();
@@ -472,7 +516,7 @@ window.Views.payroll = function (container) {
       window.PdfExport.downloadCSV(
         filename.replace('.xlsx', '.csv'),
         ['EmpID', 'Employee', 'Shift', 'Type', 'Hours/Days', 'Rate', 'Gross', 'Adj', 'LoanDed', 'Payable', 'Payroll', 'Check', 'Cash', 'Remarks'],
-        rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, l.emp.rate, l.gross, l.manualAdj, l.loanDeduct, l.payable, l.payroll, l.check, l.cash, l.calcRemarks || ''])
+        rawLines.map(l => [l.emp.empId, l.emp.fullName, l.emp.shiftType, l.emp.designation, `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, l.emp.rate, l.gross, l.manualAdj, l.loanDeduct, l.payable, l.payroll, l.check, l.cash, l.fullRemarks || l.calcRemarks || ''])
       );
       f.toast('Excel libraries offline; exported CSV fallback.');
     }
@@ -483,29 +527,32 @@ window.Views.payroll = function (container) {
     const groups = buildFinalSalaryGroups();
     const tables = groups.map(g => ({
       heading: g.title,
-      head: ['Employee', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adj.', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash'],
+      head: ['Employee', 'Type', 'Hours / Days', 'Rate', 'Gross', 'Adj.', 'Loan Ded.', 'Payable', 'Payroll', 'Check', 'Cash', 'Remarks'],
       body: g.rows.map(l => [
         `${l.emp.fullName} (${l.emp.shiftType})`, l.emp.designation,
         `${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d`, f.money(l.emp.rate),
         f.money(l.gross), f.money(l.manualAdj), f.money(l.loanDeduct), f.money(l.payable),
-        f.money(l.payroll), f.money(l.check), f.money(l.cash)
+        f.money(l.payroll), f.money(l.check), f.money(l.cash), l.fullRemarks || l.calcRemarks || ''
       ]),
-      foot: ['Subtotal', '', '', '', f.money(g.sub.gross), f.money(g.sub.adj), f.money(g.sub.loan), f.money(g.sub.payable), f.money(g.sub.payroll), f.money(g.sub.check), f.money(g.sub.cash)]
+      foot: ['Subtotal', '', '', '', f.money(g.sub.gross), f.money(g.sub.adj), f.money(g.sub.loan), f.money(g.sub.payable), f.money(g.sub.payroll), f.money(g.sub.check), f.money(g.sub.cash), '']
     }));
+    const latestNotes = String(document.getElementById('prCycleNotes')?.value ?? cycleNotes ?? '').trim();
     const grandLoan = rawLines.reduce((s, l) => s + l.loanDeduct, 0);
     const grandAdj = rawLines.reduce((s, l) => s + l.manualAdj, 0);
+    const summaryLines = [
+      { label: 'Total Gross Salary', value: f.money(totals.gross) },
+      { label: 'Total Adjustments', value: f.money(grandAdj) },
+      { label: 'Total Loan Deductions', value: f.money(-grandLoan) },
+      { label: 'Net Payable', value: f.money(totals.payable) },
+      { label: 'Split — Payroll / Check / Cash', value: `${f.money(totals.payroll)} / ${f.money(totals.check)} / ${f.money(totals.cash)}` }
+    ];
+    if (latestNotes) summaryLines.push({ label: 'Notes', value: latestNotes });
     window.PdfExport.downloadEmployeePDF({
       filename: `${cyc.cycleId}_Final_Salary_Sheet.pdf`,
       title: `${coFull} — Final Salary & Wages Sheet`,
       subtitle: `Cycle: ${f.dateWithDay(cyc.startDate)} to ${f.dateWithDay(cyc.endDate)} | Pay Date: ${cyc.payDate ? f.dateWithDay(cyc.payDate) : 'TBD'} | Status: ${cyc.status}`,
       tables,
-      summaryLines: [
-        { label: 'Total Gross Salary', value: f.money(totals.gross) },
-        { label: 'Total Adjustments', value: f.money(grandAdj) },
-        { label: 'Total Loan Deductions', value: f.money(-grandLoan) },
-        { label: 'Net Payable', value: f.money(totals.payable) },
-        { label: 'Split — Payroll / Check / Cash', value: `${f.money(totals.payroll)} / ${f.money(totals.check)} / ${f.money(totals.cash)}` }
-      ],
+      summaryLines,
       landscape: true
     });
   });
@@ -520,7 +567,7 @@ window.Views.payroll = function (container) {
         <h2 style="margin-top:14px;">${f.esc(g.title)}</h2>
         <table>
           <thead><tr><th>Employee</th><th>Type</th><th class="num">Hours / Days</th><th class="num">Rate</th><th class="num">Gross</th><th class="num">Adj.</th><th class="num">Loan Ded.</th><th class="num">Payable</th><th class="num">Payroll</th><th class="num">Check</th><th class="num">Cash</th><th>Remarks</th></tr></thead>
-          <tbody>${g.rows.map(l => `<tr><td><span class="emp-name">${f.esc(l.emp.fullName)}</span> (${f.esc(l.emp.shiftType)})</td><td>${f.esc(l.emp.designation)}</td><td class="num">${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d</td><td class="num">${f.money(l.emp.rate)}</td><td class="num">${f.money(l.gross)}</td><td class="num">${f.money(l.manualAdj)}</td><td class="num">${f.money(l.loanDeduct)}</td><td class="num"><strong>${f.money(l.payable)}</strong></td><td class="num">${f.money(l.payroll)}</td><td class="num">${f.money(l.check)}</td><td class="num"><strong>${f.money(l.cash)}</strong></td><td style="font-size:10px;color:#475569;">${f.esc(l.calcRemarks || '')}</td></tr>`).join('')}</tbody>
+          <tbody>${g.rows.map(l => `<tr><td><span class="emp-name">${f.esc(l.emp.fullName)}</span> (${f.esc(l.emp.shiftType)})</td><td>${f.esc(l.emp.designation)}</td><td class="num">${f.minToHHMM(l.summary.totalWorkMin)} / ${l.summary.workedDays}d</td><td class="num">${f.money(l.emp.rate)}</td><td class="num">${f.money(l.gross)}</td><td class="num">${f.money(l.manualAdj)}</td><td class="num">${f.money(l.loanDeduct)}</td><td class="num"><strong>${f.money(l.payable)}</strong></td><td class="num">${f.money(l.payroll)}</td><td class="num">${f.money(l.check)}</td><td class="num"><strong>${f.money(l.cash)}</strong></td><td style="font-size:10px;color:#475569;">${f.esc(l.fullRemarks || l.calcRemarks || '')}</td></tr>`).join('')}</tbody>
           <tfoot><tr><th colspan="4">Subtotal</th><th class="num">${f.money(g.sub.gross)}</th><th class="num">${f.money(g.sub.adj)}</th><th class="num">${f.money(g.sub.loan)}</th><th class="num">${f.money(g.sub.payable)}</th><th class="num">${f.money(g.sub.payroll)}</th><th class="num">${f.money(g.sub.check)}</th><th class="num">${f.money(g.sub.cash)}</th><th></th></tr></tfoot>
         </table>`).join('')}
       <div class="calc-box" style="margin-top:16px;">
@@ -528,6 +575,10 @@ window.Views.payroll = function (container) {
         <div class="calc-row"><span><strong>Grand Total Net Payable</strong></span><strong>${f.money(totals.payable)}</strong></div>
         <div class="calc-row calc-total"><span>Payroll / Check / Cash</span><strong>${f.money(totals.payroll)} / ${f.money(totals.check)} / ${f.money(totals.cash)}</strong></div>
       </div>
+      ${(() => {
+        const latestNotes = String(document.getElementById('prCycleNotes')?.value ?? cycleNotes ?? '').trim();
+        return latestNotes ? `<div style="margin-top:14px;padding:10px 12px;border:1px solid #d1d5db;border-radius:6px;background:#f8fafc;"><div style="font-weight:700;font-size:12px;margin-bottom:4px;">Notes</div><div style="white-space:pre-wrap;font-size:11px;color:#334155;">${f.esc(latestNotes)}</div></div>` : '';
+      })()}
       <div style="margin-top:26px;padding-top:10px;border-top:1px solid #d1d5db;">
         <div style="font-weight:700;color:#16a34a;margin-bottom:14px;">PaperlessGo</div>
         <div style="display:flex;justify-content:space-between;gap:24px;font-size:12px;">
