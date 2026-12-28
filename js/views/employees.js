@@ -50,9 +50,22 @@ window.Views.employees = function (container) {
 
   const splitBadge = (e) => {
     const sp = e.exceptionFlags?.splitConfig;
-    if (!sp || (!sp.payrollEnabled && !sp.checkEnabled)) return f.esc(e.paymentMethod);
+    if (sp && sp.method) {
+      const lbl = sp.method === 'Payroll' ? 'Paycheck' : sp.method;
+      if (sp.method === 'Cash') return 'Cash';
+      const tv = Number(sp.thresholdValue || 0);
+      if (tv <= 0) return `${f.esc(lbl)} (Full)`;
+      const capStr = sp.thresholdType === 'hours' ? `${tv}h` : f.money(tv);
+      return `<span class="tiny">${f.esc(lbl)}: ${capStr} + Cash rem.</span>`;
+    }
+    if (!sp || (!sp.payrollEnabled && !sp.checkEnabled)) {
+      return e.paymentMethod === 'Payroll' ? 'Paycheck' : f.esc(e.paymentMethod);
+    }
     const parts = [];
-    if (sp.payrollEnabled) parts.push(`PR:${Number(sp.payrollAmount) > 0 ? f.money(sp.payrollAmount) : 'Full'}`);
+    if (sp.payrollEnabled) {
+      const pLbl = e.paymentMethod === 'DD' ? 'DD' : 'Paycheck';
+      parts.push(`${pLbl}:${Number(sp.payrollAmount) > 0 ? f.money(sp.payrollAmount) : 'Full'}`);
+    }
     if (sp.checkEnabled) parts.push(`CK:${Number(sp.checkAmount) > 0 ? f.money(sp.checkAmount) : 'Full'}`);
     return `<span class="tiny">${parts.join(' + ')} + Cash rem.</span>`;
   };
@@ -209,9 +222,13 @@ window.Views.employees = function (container) {
         </div>
         <div class="field"><label>Rate ($)</label><input id="emRate" type="number" step="0.01" class="input" value="${e.rate}" /></div>
         <div class="field"><label>Payroll Cap ($ or hrs)</label><input id="emCap" type="number" step="0.01" class="input" value="${e.payrollCap || 0}" /></div>
-        <div class="field"><label>Legacy Payment Method</label>
+        <div class="field"><label>Payment Method</label>
           <select id="emPayMethod" class="input">
-            ${['Payroll', 'DD', 'Check', 'Cash', 'Split'].map(x => `<option value="${x}" ${e.paymentMethod === x ? 'selected' : ''}>${x}</option>`).join('')}
+            <option value="Payroll" ${(sp.method ? sp.method === 'Payroll' : (e.paymentMethod === 'Payroll' || (sp.payrollEnabled && !sp.checkEnabled && e.paymentMethod !== 'DD'))) ? 'selected' : ''}>Paycheck (Payroll)</option>
+            <option value="DD" ${(sp.method ? sp.method === 'DD' : (e.paymentMethod === 'DD')) ? 'selected' : ''}>DD</option>
+            <option value="Check" ${(sp.method ? sp.method === 'Check' : (e.paymentMethod === 'Check' || (sp.checkEnabled && !sp.payrollEnabled))) ? 'selected' : ''}>Check</option>
+            <option value="Cash" ${(sp.method ? sp.method === 'Cash' : (e.paymentMethod === 'Cash')) ? 'selected' : ''}>Cash</option>
+            <option value="Split" ${(!sp.method && e.paymentMethod === 'Split') ? 'selected' : ''}>Split (Legacy)</option>
           </select>
         </div>
         <div class="field"><label>Status</label>
@@ -220,18 +237,21 @@ window.Views.employees = function (container) {
       </div>
 
       <div style="margin-top:12px;padding:10px 12px;background:var(--sky-soft);border:1px solid var(--sky-border);border-radius:8px;">
-        <div class="tiny" style="font-weight:700;color:var(--sky);margin-bottom:6px;">Saved Payment Split (Overrides Legacy Payment Method)</div>
+        <div class="tiny" style="font-weight:700;color:var(--sky);margin-bottom:6px;">Part-Payment Threshold (Paycheck / DD / Check — rest goes to Cash)</div>
         <div class="row gap-md wrap">
           <label class="row gap-xs tiny">
-            <input type="checkbox" id="emSpPrOn" ${sp.payrollEnabled ? 'checked' : ''} /> <strong>Payroll</strong>
-            <input type="number" step="0.01" id="emSpPrAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" value="${sp.payrollAmount || ''}" />
+            <strong>Threshold Type</strong>
+            <select id="emSpThType" class="input input-sm" style="width:120px;">
+              <option value="amount" ${((sp.thresholdType || 'amount') === 'amount') ? 'selected' : ''}>$ Amount</option>
+              <option value="hours" ${(sp.thresholdType === 'hours') ? 'selected' : ''}>Hours (Hourly)</option>
+            </select>
           </label>
           <label class="row gap-xs tiny">
-            <input type="checkbox" id="emSpCkOn" ${sp.checkEnabled ? 'checked' : ''} /> <strong>Check</strong>
-            <input type="number" step="0.01" id="emSpCkAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" value="${sp.checkAmount || ''}" />
+            <strong>Threshold Value</strong>
+            <input type="number" step="0.01" id="emSpThVal" class="input input-sm" style="width:120px;" placeholder="Blank = Full" value="${sp.thresholdValue !== undefined && sp.thresholdValue !== '' ? (Number(sp.thresholdValue) > 0 ? sp.thresholdValue : '') : (sp.payrollEnabled && Number(sp.payrollAmount) > 0 && !sp.checkEnabled ? sp.payrollAmount : (sp.checkEnabled && Number(sp.checkAmount) > 0 && !sp.payrollEnabled ? sp.checkAmount : ''))}" />
           </label>
         </div>
-        <div class="tiny muted mt-xs">Payroll/Check amounts are fixed. <strong>Cash</strong> gets the remainder. If a method is ticked with no amount (or 0), the full payable goes to that method.</div>
+        <div class="tiny muted mt-xs">Blank or 0 pays the full payable via the selected method. Anything above the threshold goes to <strong>Cash</strong>. For <strong>DD</strong> or <strong>Paycheck</strong>, the tag is added automatically in Payroll Remarks.</div>
       </div>
 
       <h4 class="mt-sm mb-sm" style="margin-bottom:6px;">Weekly Shift Schedule (Variable per Employee)</h4>
@@ -260,8 +280,8 @@ window.Views.employees = function (container) {
               off: document.querySelector(`[data-sd-off="${d}"]`).checked
             };
           });
-          const prAmtRaw = document.getElementById('emSpPrAmt').value.trim();
-          const ckAmtRaw = document.getElementById('emSpCkAmt').value.trim();
+          const pmSel = document.getElementById('emPayMethod').value;
+          const thValRaw = document.getElementById('emSpThVal').value.trim();
           const payload = {
             empId: document.getElementById('emId').value.trim(),
             fullName: document.getElementById('emName').value.trim(),
@@ -283,11 +303,10 @@ window.Views.employees = function (container) {
               holidayEligible: document.getElementById('emHolidayEligible').checked,
               mealDeductMinutes: Math.max(0, Math.round(Number(document.getElementById('emMealMin').value || 0))),
               hourlyMealDeduct30: Math.max(0, Math.round(Number(document.getElementById('emMealMin').value || 0))) > 0,
-              splitConfig: {
-                payrollEnabled: document.getElementById('emSpPrOn').checked,
-                payrollAmount: prAmtRaw === '' ? 0 : Number(prAmtRaw),
-                checkEnabled: document.getElementById('emSpCkOn').checked,
-                checkAmount: ckAmtRaw === '' ? 0 : Number(ckAmtRaw)
+              splitConfig: pmSel === 'Split' ? (sp || {}) : {
+                method: pmSel,
+                thresholdType: document.getElementById('emSpThType').value,
+                thresholdValue: thValRaw === '' ? 0 : Number(thValRaw)
               }
             },
             reason: document.getElementById('emReason').value.trim(),
@@ -347,10 +366,23 @@ window.Views.employees = function (container) {
       </div>
 
       <div style="margin-top:12px;padding:10px 12px;background:var(--sky-soft);border:1px solid var(--sky-border);border-radius:8px;">
-        <label class="tiny row gap-xs"><input type="checkbox" id="beUpdateSplit" /> <strong>Update Saved Payment Split for all selected</strong></label>
+        <label class="tiny row gap-xs"><input type="checkbox" id="beUpdateSplit" /> <strong>Update Part-Payment Threshold for all selected</strong></label>
         <div class="row gap-md wrap mt-xs">
-          <label class="row gap-xs tiny"><input type="checkbox" id="beSpPrOn" /> Payroll <input type="number" step="0.01" id="beSpPrAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" /></label>
-          <label class="row gap-xs tiny"><input type="checkbox" id="beSpCkOn" /> Check <input type="number" step="0.01" id="beSpCkAmt" class="input input-sm" style="width:105px;" placeholder="Blank = Full" /></label>
+          <label class="row gap-xs tiny">Method
+            <select id="beSpMethod" class="input input-sm" style="width:130px;">
+              <option value="Payroll">Paycheck (Payroll)</option>
+              <option value="DD">DD</option>
+              <option value="Check">Check</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </label>
+          <label class="row gap-xs tiny">Type
+            <select id="beSpThType" class="input input-sm" style="width:115px;">
+              <option value="amount">$ Amount</option>
+              <option value="hours">Hours (Hourly)</option>
+            </select>
+          </label>
+          <label class="row gap-xs tiny">Value <input type="number" step="0.01" id="beSpThVal" class="input input-sm" style="width:110px;" placeholder="Blank = Full" /></label>
         </div>
       </div>
 
@@ -374,10 +406,9 @@ window.Views.employees = function (container) {
         };
         const updSplit = document.getElementById('beUpdateSplit').checked;
         const newSplit = updSplit ? {
-          payrollEnabled: document.getElementById('beSpPrOn').checked,
-          payrollAmount: document.getElementById('beSpPrAmt').value.trim() === '' ? 0 : Number(document.getElementById('beSpPrAmt').value),
-          checkEnabled: document.getElementById('beSpCkOn').checked,
-          checkAmount: document.getElementById('beSpCkAmt').value.trim() === '' ? 0 : Number(document.getElementById('beSpCkAmt').value)
+          method: document.getElementById('beSpMethod').value,
+          thresholdType: document.getElementById('beSpThType').value,
+          thresholdValue: document.getElementById('beSpThVal').value.trim() === '' ? 0 : Number(document.getElementById('beSpThVal').value)
         } : null;
 
         try {
@@ -401,7 +432,7 @@ window.Views.employees = function (container) {
               payType: payType || emp.payType,
               rate: rateRaw !== '' ? Number(rateRaw) : Number(emp.rate || 0),
               payrollCap: capRaw !== '' ? Number(capRaw) : Number(emp.payrollCap || 0),
-              paymentMethod: payMethod || emp.paymentMethod,
+              paymentMethod: (newSplit ? newSplit.method : (payMethod || emp.paymentMethod)),
               status: status || emp.status,
               schedule: emp.schedule,
               exceptionFlags: flags,

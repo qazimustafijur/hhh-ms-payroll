@@ -292,8 +292,15 @@ window.Views.payroll = function (container) {
   const buildFinalSalaryGroups = () => {
     const isExec = l => /executive|management/i.test(String(l.emp.designation || ''));
     const isFixed = l => !isExec(l) && ['CycleFixed', 'Fixed', 'Monthly'].includes(String(l.emp.payType || ''));
+    const execRank = l => {
+      const d = String(l.emp.designation || '').toLowerCase();
+      if (d === 'management' || d.includes('management')) return 0;
+      if (d === 'executive') return 1;
+      return 2;
+    };
+    const execRows = rawLines.filter(isExec).sort((a, b) => execRank(a) - execRank(b) || String(a.emp.fullName || '').localeCompare(String(b.emp.fullName || '')));
     const groups = [
-      { title: '1. Management & Executives', rows: rawLines.filter(isExec) },
+      { title: '1. Management & Executives', rows: execRows },
       { title: '2. Fixed Salary Workers', rows: rawLines.filter(isFixed) },
       { title: '3. Hourly Workers', rows: rawLines.filter(l => !isExec(l) && !isFixed(l)) }
     ].filter(g => g.rows.length > 0);
