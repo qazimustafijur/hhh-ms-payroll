@@ -569,12 +569,29 @@ window.RulesEngine = {
     // Split logic: override > saved splitConfig in employee settings > legacy paymentMethod
     let payroll = 0, check = 0, cash = 0;
     const split = emp?.exceptionFlags?.splitConfig;
+    const hasUnifiedSplit = split && split.method && ['Payroll', 'DD', 'Check', 'Cash'].includes(String(split.method));
     const hasSavedSplit = split && (split.payrollEnabled || split.checkEnabled);
 
     if (override.payroll !== undefined || override.check !== undefined) {
       payroll = Number(override.payroll || 0);
       check = Number(override.check || 0);
       cash = Math.round((payable - payroll - check) * 100) / 100;
+    } else if (hasUnifiedSplit) {
+      const m = String(split.method);
+      const tType = String(split.thresholdType || 'amount');
+      const tVal = Number(split.thresholdValue || 0);
+      const cap = tVal > 0
+        ? (tType === 'hours' ? Math.round(tVal * Number(emp.rate || 0) * 100) / 100 : tVal)
+        : payable;
+      if (m === 'Payroll' || m === 'DD') {
+        payroll = Math.min(payable, cap);
+        cash = Math.round((payable - payroll) * 100) / 100;
+      } else if (m === 'Check') {
+        check = Math.min(payable, cap);
+        cash = Math.round((payable - check) * 100) / 100;
+      } else {
+        cash = payable;
+      }
     } else if (hasSavedSplit) {
       const pOn = Boolean(split.payrollEnabled);
       const cOn = Boolean(split.checkEnabled);
@@ -627,11 +644,16 @@ window.RulesEngine = {
       cash = payable;
     }
 
+    const payTag = payroll > 0
+      ? ((split?.method === 'DD' || (!split?.method && emp.paymentMethod === 'DD')) ? 'DD' : 'Paycheck')
+      : '';
+    const finalCalcRemarks = [payTag, calcRemarks].filter(Boolean).join(' · ');
+
     return { emp, summary, gross,
       lateEarlyDeductionAmount: lateEarlyDed,
       mealDeductionAmount: mealDed,
-      calcRemarks,
-      fullRemarks: [calcRemarks, String(override.remarks || '').trim()].filter(Boolean).join(' · '),
+      calcRemarks: finalCalcRemarks,
+      fullRemarks: [finalCalcRemarks, String(override.remarks || '').trim()].filter(Boolean).join(' · '),
       autoAdj, manualAdj, loanDeduct, payable, payroll, check, cash,
       remarks: String(override.remarks || '') };
   }
