@@ -19,7 +19,8 @@ window.DEMO_DATA = {
     show_exec_calc_default: true,
     max_leave_offset_minutes: 60,
     max_leave_daily_minutes: 0,
-    company_holidays_json: '[]'
+    company_holidays_json: '[]',
+    waiver_reasons_json: '[]'
   },
   employees: [
     {

@@ -264,7 +264,7 @@ window.RulesEngine = {
    * Late In / Early Out are OFF by default for BOTH Hourly workers and Executives;
    * enable per employee via exceptionFlags.trackLateEarly in Employee Settings.
    */
-  computeRow(row, emp, rules) {
+  computeRow(row, emp, rules, waivedReason = '') {
     const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
     const status = String(row.status || 'Present');
     const isNight = String(row.shiftType || emp?.shiftType || 'Day').toLowerCase() === 'night';
@@ -370,6 +370,22 @@ window.RulesEngine = {
       totalMin = Math.round(Number(row.manualTotalMin));
     }
 
+    const rawLateMin = lateMin;
+    const rawEarlyMin = earlyMin;
+    let lateWaiveReason = '';
+    let earlyWaiveReason = '';
+    if (waivedReason && typeof waivedReason === 'object') {
+      lateWaiveReason = String(waivedReason.late || '').trim();
+      earlyWaiveReason = String(waivedReason.early || '').trim();
+    } else if (typeof waivedReason === 'string' && waivedReason.trim()) {
+      lateWaiveReason = waivedReason.trim();
+      earlyWaiveReason = waivedReason.trim();
+    }
+    const lateWaived = Boolean(lateWaiveReason) && rawLateMin > 0;
+    const earlyWaived = Boolean(earlyWaiveReason) && rawEarlyMin > 0;
+    if (lateWaived) lateMin = 0;
+    if (earlyWaived) earlyMin = 0;
+
     return {
       status: computedStatus,
       isNight,
@@ -379,6 +395,13 @@ window.RulesEngine = {
       holidayName,
       lateMin,
       earlyMin,
+      rawLateMin,
+      rawEarlyMin,
+      lateWaived,
+      earlyWaived,
+      lateWaiveReason,
+      earlyWaiveReason,
+      isWaived: lateWaived || earlyWaived,
       extraMin,
       noPunchRequired: Boolean(noPunchRequired)
     };
@@ -388,6 +411,18 @@ window.RulesEngine = {
     const snap = cyc && cyc.payrollOverrides && cyc.payrollOverrides.__FROZEN_RULES__;
     if (snap && snap.rules && typeof snap.rules === 'object') return snap.rules;
     return liveRules || {};
+  },
+
+  getWaiverReasons(rules) {
+    const raw = rules?.waiver_reasons_json;
+    if (!raw) return [];
+    try {
+      const arr = Array.isArray(raw) ? raw : JSON.parse(String(raw));
+      if (!Array.isArray(arr)) return [];
+      return arr.map(x => String(x || '').trim()).filter(Boolean);
+    } catch (_) {
+      return [];
+    }
   },
 
   isCycleFrozen(cyc) {
@@ -427,15 +462,20 @@ window.RulesEngine = {
     return flags.hourlyMealDeduct30 ? 30 : 0;
   },
 
-  computeExecutiveSummary(rows, emp, rules) {
+  computeExecutiveSummary(rows, emp, rules, waivedDaysMap = {}) {
     const r = Object.assign({}, window.DEMO_DATA.rules, rules || {});
     let totalWorkMin = 0, totalExtraMin = 0, totalLateMin = 0, totalEarlyMin = 0;
     let workedDays = 0, mealDeductDays = 0, holidayDays = 0, holidayMin = 0, ptoMin = 0, slMin = 0, lwpMin = 0;
     const holidayNames = [];
     const holidayEntries = [];
+    const waivedEntries = [];
 
     rows.forEach(row => {
-      const c = this.computeRow(row, emp, r);
+      const wr = (waivedDaysMap && row.date) ? (waivedDaysMap[row.date] || '') : '';
+      const c = this.computeRow(row, emp, r, wr);
+      if (c.isWaived) {
+        waivedEntries.push({ date: String(row.date || ''), lateReason: c.lateWaiveReason, earlyReason: c.earlyWaiveReason, rawLateMin: c.rawLateMin, rawEarlyMin: c.rawEarlyMin });
+      }
       totalWorkMin += c.totalMin;
       totalExtraMin += c.extraMin;
       totalLateMin += c.lateMin;
@@ -479,6 +519,7 @@ window.RulesEngine = {
       holidayMin,
       holidayNames,
       holidayEntries,
+      waivedEntries,
       totalWorkMin,
       mealDeductMinPerDay,
       mealDeductDays,
@@ -501,7 +542,8 @@ window.RulesEngine = {
 
   computePayrollLine(emp, timecards, rules, loans, override = {}) {
     const empRows = timecards.filter(t => String(t.empId) === String(emp.empId));
-    const summary = this.computeExecutiveSummary(empRows, emp, rules);
+    const waivedDays = (override && override.waivedDays && typeof override.waivedDays === 'object') ? override.waivedDays : {};
+    const summary = this.computeExecutiveSummary(empRows, emp, rules, waivedDays);
     const cycleDays = Number(rules.working_days_per_cycle || 12);
 
     let gross = 0;
@@ -515,7 +557,10 @@ window.RulesEngine = {
       gross = Math.round((Number(emp.rate || 0) / cycleDays) * days * 100) / 100;
     }
 
-    const lateEarlyDed = emp?.exceptionFlags?.trackLateEarly ? Number(summary.deductionAmount || 0) : 0;
+    const rawLateEarlyDed = emp?.exceptionFlags?.trackLateEarly ? Number(summary.deductionAmount || 0) : 0;
+    const waiveReason = String(override.waiveReason || '').trim();
+    const waiveLateEarly = Boolean(override.waiveLateEarly || waiveReason);
+    const lateEarlyDed = waiveLateEarly ? 0 : rawLateEarlyDed;
     const mealDed = Number(summary.mealDeductionAmount || 0);
     const autoAdj = Math.round(-(lateEarlyDed + mealDed) * 100) / 100;
 
@@ -526,7 +571,7 @@ window.RulesEngine = {
     if (summary.totalMealDeductMin > 0) {
       remarkParts.push(`Meal ded -${hhmm(summary.totalMealDeductMin)} (${summary.mealDeductDays}d×${summary.mealDeductMinPerDay}m = -${usd(mealDed)})`);
     }
-    if (summary.totalLateMin > 0 || summary.totalEarlyMin > 0 || summary.totalExtraMin > 0) {
+    if (!waiveLateEarly && (summary.totalLateMin > 0 || summary.totalEarlyMin > 0 || summary.totalExtraMin > 0)) {
       const leBits = [];
       if (summary.totalLateMin > 0) leBits.push(`Late ${hhmm(summary.totalLateMin)}`);
       if (summary.totalEarlyMin > 0) leBits.push(`Early ${hhmm(summary.totalEarlyMin)}`);
@@ -557,6 +602,7 @@ window.RulesEngine = {
     if (summary.slMin > 0) lvBits.push(`SL ${hhmm(summary.slMin)}`);
     if (summary.lwpMin > 0) lvBits.push(`LWP ${hhmm(summary.lwpMin)}`);
     if (lvBits.length) remarkParts.push(lvBits.join(', '));
+
     const calcRemarks = remarkParts.join(' · ');
     const loanInstallment = (loans || [])
       .filter(l => String(l.EmpID) === String(emp.empId) && l.Active !== false && Number(l.Balance) > 0)
@@ -650,6 +696,9 @@ window.RulesEngine = {
     const finalCalcRemarks = [payTag, calcRemarks].filter(Boolean).join(' · ');
 
     return { emp, summary, gross,
+      rawLateEarlyDed,
+      waiveLateEarly,
+      waiveReason,
       lateEarlyDeductionAmount: lateEarlyDed,
       mealDeductionAmount: mealDed,
       calcRemarks: finalCalcRemarks,
