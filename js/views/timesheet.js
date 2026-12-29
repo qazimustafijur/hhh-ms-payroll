@@ -24,6 +24,9 @@ window.Views.timesheet = function (container) {
   const canUnlockDay = !locked && window.Auth.hasRole('APPROVER');
   const canSubmitToChecker = window.Auth.hasRole('MAKER') && cyc.status === 'DRAFT';
   const effRules = window.RulesEngine.getCycleRules(cyc, st.rules);
+  const waiverReasons = window.RulesEngine.getWaiverReasons(effRules);
+  cyc.payrollOverrides = cyc.payrollOverrides || {};
+  const getDayWaive = (empId, date) => (cyc.payrollOverrides[empId]?.waivedDays?.[date]) || '';
   const lockMsg = cyc.status === 'APPROVED_LOCKED'
     ? 'Approved & Locked (Approver/Admin only)'
     : 'Submitted to Checker (Maker is view-only)';
@@ -60,7 +63,7 @@ window.Views.timesheet = function (container) {
 
   const rawEntries = rows.map((t, i) => {
     const emp = st.employees.find(e => e.empId === String(t.empId));
-    const c = window.RulesEngine.computeRow(t, emp, effRules);
+    const c = window.RulesEngine.computeRow(t, emp, effRules, getDayWaive(t.empId, t.date));
     return { t, i, emp, c };
   }).filter(({ t, emp, c }) => {
     if (tf.q) {
@@ -110,7 +113,7 @@ window.Views.timesheet = function (container) {
     let totalMin = 0, lateMin = 0, earlyMin = 0, extraMin = 0;
     list.forEach(t => {
       const emp = st.employees.find(e => e.empId === String(t.empId));
-      const c = window.RulesEngine.computeRow(t, emp, effRules);
+      const c = window.RulesEngine.computeRow(t, emp, effRules, getDayWaive(t.empId, t.date));
       totalMin += c.totalMin || 0;
       lateMin += c.lateMin || 0;
       earlyMin += c.earlyMin || 0;
@@ -157,7 +160,7 @@ window.Views.timesheet = function (container) {
             <tbody>
               ${preview.rows.map((t, i) => {
                 const emp = st.employees.find(e => e.empId === String(t.empId));
-                const c = window.RulesEngine.computeRow(t, emp, effRules);
+                const c = window.RulesEngine.computeRow(t, emp, effRules, getDayWaive(t.empId, t.date));
                 return `
                   <tr>
                     <td><input type="checkbox" data-pv-sel="${i}" ${pvSel.has(i) ? 'checked' : ''} /></td>
@@ -337,8 +340,28 @@ window.Views.timesheet = function (container) {
                       </select>
                     </td>
                     <td class="num">${canUnlockDay ? `<input type="text" inputmode="numeric" class="input input-sm" style="width:56px;text-align:center;font-weight:700;${c.isTotalOverride ? 'border-color:var(--sky);background:var(--sky-soft);color:var(--sky);' : ''}" title="${c.isTotalOverride ? 'Manual Total override (clear to reset to auto)' : 'Approver/Admin: enter HH:MM to override total'}" data-tc-total="${i}" value="${f.minToHHMM(c.totalMin)}" placeholder="00:00" />` : `<strong>${f.minToHHMM(c.totalMin)}</strong>${c.isTotalOverride ? `<span class="tiny" style="color:var(--sky);" title="Manual override by Approver/Admin">*</span>` : ''}`}</td>
-                    <td class="num">${c.lateMin ? `<span class="pill pill-red">${f.minToHHMM(c.lateMin)}</span>` : '-'}</td>
-                    <td class="num">${c.earlyMin ? `<span class="pill pill-amber">${f.minToHHMM(c.earlyMin)}</span>` : '-'}</td>
+                    <td class="num" style="min-width:96px;">
+                      ${c.lateWaived ? `<span class="pill pill-green" title="Waived: ${f.esc(c.lateWaiveReason)} (${f.minToHHMM(c.rawLateMin)})">Waived</span>` : (c.lateMin ? `<span class="pill pill-red">${f.minToHHMM(c.lateMin)}</span>` : '-')}
+                      ${(c.rawLateMin > 0 || c.lateWaived) ? (() => {
+                        const opts = [...waiverReasons];
+                        if (c.lateWaiveReason && !opts.includes(c.lateWaiveReason)) opts.unshift(c.lateWaiveReason);
+                        return `<select class="input input-sm" style="width:100%;margin-top:2px;font-size:10px;padding:1px 2px;${c.lateWaived ? 'border-color:var(--green);background:#f0fdf4;color:#15803d;' : ''}" data-tc-waive-kind="${i}" data-wk="late" title="Waive Late In" ${rowDis ? 'disabled' : ''}>
+                          <option value="">Waive...</option>
+                          ${opts.map(wr => `<option value="${f.esc(wr)}" ${c.lateWaived && c.lateWaiveReason === wr ? 'selected' : ''}>${f.esc(wr)}</option>`).join('')}
+                        </select>`;
+                      })() : ''}
+                    </td>
+                    <td class="num" style="min-width:96px;">
+                      ${c.earlyWaived ? `<span class="pill pill-green" title="Waived: ${f.esc(c.earlyWaiveReason)} (${f.minToHHMM(c.rawEarlyMin)})">Waived</span>` : (c.earlyMin ? `<span class="pill pill-amber">${f.minToHHMM(c.earlyMin)}</span>` : '-')}
+                      ${(c.rawEarlyMin > 0 || c.earlyWaived) ? (() => {
+                        const opts = [...waiverReasons];
+                        if (c.earlyWaiveReason && !opts.includes(c.earlyWaiveReason)) opts.unshift(c.earlyWaiveReason);
+                        return `<select class="input input-sm" style="width:100%;margin-top:2px;font-size:10px;padding:1px 2px;${c.earlyWaived ? 'border-color:var(--green);background:#f0fdf4;color:#15803d;' : ''}" data-tc-waive-kind="${i}" data-wk="early" title="Waive Early Out" ${rowDis ? 'disabled' : ''}>
+                          <option value="">Waive...</option>
+                          ${opts.map(wr => `<option value="${f.esc(wr)}" ${c.earlyWaived && c.earlyWaiveReason === wr ? 'selected' : ''}>${f.esc(wr)}</option>`).join('')}
+                        </select>`;
+                      })() : ''}
+                    </td>
                     <td class="num">${c.extraMin ? `<span class="pill pill-green">${f.minToHHMM(c.extraMin)}</span>` : '-'}</td>
                     <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="ptoMin" value="${t.ptoMin ? f.minToHHMM(t.ptoMin) : ''}" placeholder="00:00" ${rowDis ? 'disabled' : ''} /></td>
                     <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="slMin" value="${t.slMin ? f.minToHHMM(t.slMin) : ''}" placeholder="00:00" ${rowDis ? 'disabled' : ''} /></td>
@@ -610,6 +633,40 @@ window.Views.timesheet = function (container) {
   });
 
   // Actual inline edits (auto-pushed to Undo stack)
+  document.querySelectorAll('[data-tc-waive-kind]').forEach(el => {
+    el.addEventListener('change', () => {
+      const idx = Number(el.dataset.tcWaiveKind);
+      const kind = el.dataset.wk; // 'late' or 'early'
+      const row = cyc.timecards[idx];
+      if (!row || (kind !== 'late' && kind !== 'early')) return;
+      U.push(cyc);
+      const val = String(el.value || '').trim();
+      cyc.payrollOverrides = cyc.payrollOverrides || {};
+      cyc.payrollOverrides[row.empId] = cyc.payrollOverrides[row.empId] || {};
+      cyc.payrollOverrides[row.empId].waivedDays = cyc.payrollOverrides[row.empId].waivedDays || {};
+      const prev = cyc.payrollOverrides[row.empId].waivedDays[row.date];
+      const obj = (prev && typeof prev === 'object') ? { late: prev.late || '', early: prev.early || '' } : (prev ? { late: String(prev), early: String(prev) } : { late: '', early: '' });
+      obj[kind] = val;
+      if (obj.late || obj.early) {
+        cyc.payrollOverrides[row.empId].waivedDays[row.date] = obj;
+      } else {
+        delete cyc.payrollOverrides[row.empId].waivedDays[row.date];
+      }
+      // Auto-sync waiver reason into this Timesheet row's Remarks (preserving any manual note)
+      const manualParts = String(row.remarks || '')
+        .split(/\s*·\s*/)
+        .map(s => s.trim())
+        .filter(s => s && !/^Late waived:/i.test(s) && !/^Early waived:/i.test(s));
+      if (obj.late) manualParts.push(`Late waived: ${obj.late}`);
+      if (obj.early) manualParts.push(`Early waived: ${obj.early}`);
+      row.remarks = manualParts.join(' · ');
+
+      window.Views.timesheet(container);
+      const lbl = kind === 'late' ? 'Late In' : 'Early Out';
+      f.toast(val ? `Waived ${lbl} (${row.date}): ${val}` : `Removed ${lbl} waiver (${row.date}).`);
+    });
+  });
+
   document.querySelectorAll('[data-tc-hhmm]').forEach(el => {
     el.addEventListener('change', () => {
       const i = Number(el.dataset.tcHhmm);

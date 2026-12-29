@@ -18,6 +18,8 @@ window.Views.reports = function (container) {
   const f = window.Fmt;
   const cyc = st.activeCycle;
   const effRules = window.RulesEngine.getCycleRules(cyc, st.rules);
+  const getEmpWaivedDays = (empId) => (cyc && cyc.payrollOverrides && cyc.payrollOverrides[empId] && cyc.payrollOverrides[empId].waivedDays) || {};
+  const getDayWaive = (empId, date) => getEmpWaivedDays(empId)[date] || '';
   if (!cyc) {
     container.innerHTML = `<div class="card"><p class="muted">Select or create a pay cycle from <strong>Dashboard &amp; Cycles</strong> first.</p></div>`;
     return;
@@ -171,7 +173,7 @@ window.Views.reports = function (container) {
   const renderSingleTimecard = (emp, isLast) => {
     const cols = TIMECARD_COLS.filter(c => activeColSet.has(c.key));
     const rows = tcsInRange.filter(t => String(t.empId) === String(emp.empId));
-    const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, effRules);
+    const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, effRules, getEmpWaivedDays(emp.empId));
     const totalPto = rows.reduce((s, r) => s + Number(r.ptoMin || 0), 0);
     const totalSl = rows.reduce((s, r) => s + Number(r.slMin || 0), 0);
     const totalLwp = rows.reduce((s, r) => s + Number(r.lwpMin || 0), 0);
@@ -216,7 +218,7 @@ window.Views.reports = function (container) {
           <thead><tr>${cols.map(col => `<th class="${col.cls}">${f.esc(col.label)}</th>`).join('')}</tr></thead>
           <tbody>
             ${rows.length ? rows.map(r => {
-              const c = window.RulesEngine.computeRow(r, emp, effRules);
+              const c = window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(emp.empId, r.date));
               return `<tr>${cols.map(col => `<td class="${col.cls}">${cellVal(r, c, col.key)}</td>`).join('')}</tr>`;
             }).join('') : `<tr><td colspan="${cols.length}" class="muted">No timecard records for this period.</td></tr>`}
           </tbody>
@@ -243,7 +245,7 @@ window.Views.reports = function (container) {
       const colsFull = EXEC_DISC_COLS.filter(c => activeColSet.has(c.key));
       const execRows = tcsInRange.map(r => {
         const emp = empsAll.find(e => e.empId === String(r.empId));
-        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules) };
+        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(emp.empId, r.date)) };
       }).filter(x => isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const lateEarly = execRows.filter(x => x.c.status === 'Present' && (x.c.lateMin > 0 || x.c.earlyMin > 0));
@@ -290,7 +292,7 @@ window.Views.reports = function (container) {
       const colsDaily = WORKER_DISC_COLS.filter(c => activeColSet.has(c.key));
       const workerRows = tcsInRange.map(r => {
         const emp = empsAll.find(e => e.empId === String(r.empId));
-        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules) };
+        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(emp.empId, r.date)) };
       }).filter(x => !isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const absent = workerRows.filter(x => x.c.status === 'Absent');
@@ -348,7 +350,7 @@ window.Views.reports = function (container) {
               const cells = dates.map(d => {
                 const rec = tcsInRange.find(t => String(t.empId) === String(e.empId) && t.date === d);
                 if (!rec) return `<td class="num muted">OFF</td>`;
-                const c = window.RulesEngine.computeRow(rec, e, effRules);
+                const c = window.RulesEngine.computeRow(rec, e, effRules, getDayWaive(e.empId, rec.date));
                 if (c.totalMin > 0) { sumMin += c.totalMin; workedDays += 1; return `<td class="num">${f.minToHHMM(c.totalMin)}</td>`; }
                 const tag = c.status === 'Absent' ? 'ABSENT' : c.status === 'In Punch Miss' ? 'IN MP' : c.status === 'Out Punch Miss' ? 'OUT MP' : c.status === 'Missed Punch' ? 'MP' : c.status;
                 return `<td class="num muted">${f.esc(tag)}</td>`;
@@ -376,7 +378,7 @@ window.Views.reports = function (container) {
         const cells = dates.map(d => {
           const rec = tcsInRange.find(t => String(t.empId) === String(e.empId) && t.date === d);
           if (!rec) return '<td>-</td>';
-          const c = window.RulesEngine.computeRow(rec, e, effRules);
+          const c = window.RulesEngine.computeRow(rec, e, effRules, getDayWaive(e.empId, rec.date));
           sum += c.totalMin;
           return `<td class="num">${c.totalMin > 0 ? f.minToHHMM(c.totalMin) : f.esc(c.status)}</td>`;
         }).join('');
@@ -526,7 +528,7 @@ window.Views.reports = function (container) {
     let count = 0;
     targetEmps.forEach((emp, i) => {
       const rows = tcsInRange.filter(t => String(t.empId) === String(emp.empId));
-      const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, effRules);
+      const summary = window.RulesEngine.computeExecutiveSummary(rows, emp, effRules, getEmpWaivedDays(emp.empId));
       const totalPto = rows.reduce((s, r) => s + Number(r.ptoMin || 0), 0);
       const totalSl = rows.reduce((s, r) => s + Number(r.slMin || 0), 0);
       const totalLwp = rows.reduce((s, r) => s + Number(r.lwpMin || 0), 0);
@@ -540,7 +542,7 @@ window.Views.reports = function (container) {
       }[key] ?? '');
 
       const body = rows.map(r => {
-        const c = window.RulesEngine.computeRow(r, emp, effRules);
+        const c = window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(emp.empId, r.date));
         return cols.map(col => valFor(r, c, col.key));
       });
       const foot = cols.map((col, idx) => {

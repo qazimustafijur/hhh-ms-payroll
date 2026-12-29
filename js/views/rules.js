@@ -11,6 +11,7 @@ window.Views.rules = function (container) {
   const r = st.rules || {};
   const users = st.users || [];
   const holidays = window.RulesEngine ? window.RulesEngine.getCompanyHolidays(r) : [];
+  const waiverReasons = window.RulesEngine ? window.RulesEngine.getWaiverReasons(r) : [];
 
   container.innerHTML = `
     ${isAdmin ? `
@@ -167,6 +168,39 @@ window.Views.rules = function (container) {
       </div>
     </div>
 
+    <div class="card mb-sm">
+      <div class="row between wrap gap-sm mb-sm">
+        <div>
+          <h3 class="card-title" style="margin:0;">Late In / Early Out Waiver Reasons</h3>
+          <div class="tiny muted">Options you add here appear in the <strong>Waive Late/Early</strong> dropdown on the Payroll page. Selecting a reason waives the late/early deduction and writes the reason automatically into Remarks.</div>
+        </div>
+      </div>
+
+      ${isAdmin ? `
+        <div class="row gap-sm wrap mb-sm" style="padding:10px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;">
+          <input id="waiverReasonInput" type="text" class="input input-sm" style="min-width:240px;flex:1;" placeholder="e.g. Traffic Delay, Approved by Manager, Punch Error" />
+          <button id="addWaiverReasonBtn" class="btn btn-primary btn-sm">+ Add Reason</button>
+          <button id="cancelWaiverEditBtn" class="btn btn-soft btn-sm" style="display:none;">Cancel</button>
+        </div>
+      ` : ''}
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Reason Option</th>${isAdmin ? '<th style="width:140px;">Action</th>' : ''}</tr>
+          </thead>
+          <tbody>
+            ${waiverReasons.length ? waiverReasons.map((wr, idx) => `
+              <tr>
+                <td><strong>${f.esc(wr)}</strong></td>
+                ${isAdmin ? `<td class="row gap-xs"><button class="btn btn-soft btn-sm" data-wr-edit="${idx}">Edit</button><button class="btn btn-danger btn-sm" data-wr-del="${idx}">Remove</button></td>` : ''}
+              </tr>
+            `).join('') : `<tr><td colspan="${isAdmin ? 2 : 1}" class="muted">No waiver reasons configured yet.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     ${isAdmin ? `
       <div class="card">
         <h3 class="card-title">Yearly Database Management (Private Admin-Only Google Sheet)</h3>
@@ -300,6 +334,67 @@ window.Views.rules = function (container) {
       try {
         const next = holidays.filter(h => h.date !== date);
         await saveHolidaysList(next, `Removed holiday ${date}.`);
+      } catch (e) { f.toast(e.message, true); }
+    });
+  });
+
+  // Late/Early Waiver Reasons Add / Edit / Remove (persisted to Rules_Config.waiver_reasons_json)
+  const saveWaiverList = async (nextList, msg) => {
+    const json = JSON.stringify(nextList);
+    await window.API.call('saveRules', { rules: { waiver_reasons_json: json } });
+    st.rules = Object.assign({}, st.rules, { waiver_reasons_json: json });
+    window.Views.rules(container);
+    f.toast(msg);
+  };
+
+  let editingWaiverIdx = null;
+  document.getElementById('cancelWaiverEditBtn')?.addEventListener('click', () => {
+    editingWaiverIdx = null;
+    document.getElementById('waiverReasonInput').value = '';
+    document.getElementById('addWaiverReasonBtn').textContent = '+ Add Reason';
+    document.getElementById('cancelWaiverEditBtn').style.display = 'none';
+  });
+
+  document.querySelectorAll('[data-wr-edit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.wrEdit);
+      if (!waiverReasons[idx]) return;
+      editingWaiverIdx = idx;
+      document.getElementById('waiverReasonInput').value = waiverReasons[idx];
+      document.getElementById('addWaiverReasonBtn').textContent = 'Update Reason';
+      document.getElementById('cancelWaiverEditBtn').style.display = '';
+      document.getElementById('waiverReasonInput').focus();
+    });
+  });
+
+  document.getElementById('addWaiverReasonBtn')?.addEventListener('click', async () => {
+    try {
+      const val = String(document.getElementById('waiverReasonInput').value || '').trim();
+      if (!val) return f.toast('Enter a waiver reason.', true);
+      const next = [...waiverReasons];
+      if (editingWaiverIdx !== null) {
+        next[editingWaiverIdx] = val;
+        const msg = `Updated waiver reason: ${val}`;
+        editingWaiverIdx = null;
+        await saveWaiverList(next, msg);
+      } else {
+        if (next.some(x => x.toLowerCase() === val.toLowerCase())) {
+          return f.toast('That reason already exists.', true);
+        }
+        next.push(val);
+        await saveWaiverList(next, `Added waiver reason: ${val}`);
+      }
+    } catch (e) { f.toast(e.message, true); }
+  });
+
+  document.querySelectorAll('[data-wr-del]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.wrDel);
+      const label = waiverReasons[idx];
+      if (!label || !confirm(`Remove waiver reason "${label}"?`)) return;
+      try {
+        const next = waiverReasons.filter((_, i) => i !== idx);
+        await saveWaiverList(next, `Removed waiver reason: ${label}`);
       } catch (e) { f.toast(e.message, true); }
     });
   });

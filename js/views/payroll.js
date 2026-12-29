@@ -160,7 +160,7 @@ window.Views.payroll = function (container) {
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="payroll" value="${l.payroll}" ${!canEditTotals ? 'disabled' : ''} /></td>
                 <td class="num"><input type="number" step="0.01" class="input input-sm" style="width:82px;text-align:right;" data-po="${f.esc(l.emp.empId)}" data-f="check" value="${l.check}" ${!canEditTotals ? 'disabled' : ''} /></td>
                 <td class="num"><strong>${f.money(l.cash)}</strong>${neg ? `<div><span class="pill pill-red">Over-split</span></div>` : ''}</td>
-                <td style="min-width:190px;max-width:280px;">
+                <td style="min-width:205px;max-width:290px;">
                   ${l.calcRemarks ? `<div class="tiny muted" style="margin-bottom:4px;">${f.esc(l.calcRemarks)}</div>` : ''}
                   <input type="text" class="input input-sm" style="width:100%;" data-po-text="${f.esc(l.emp.empId)}" data-f="remarks" placeholder="Add remark..." value="${f.esc(l.remarks || '')}" ${!canEditTotals ? 'disabled' : ''} />
                 </td>
