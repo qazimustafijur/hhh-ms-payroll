@@ -163,6 +163,13 @@ window.DocsHelper = {
     if (!s) return '';
     const iso = s.match(/^(\d{4}-\d{2}-\d{2})/);
     if (iso) return iso[1];
+    // Timezone-safe parse for JS Date.toString() like "Wed Dec 23 2026 00:00:00 GMT+0600 (...)"
+    const jsStr = s.match(/^[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{4})/);
+    if (jsStr) {
+      const months = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+      const mm = months[jsStr[1].toLowerCase()];
+      if (mm) return `${jsStr[3]}-${mm}-${String(parseInt(jsStr[2], 10)).padStart(2, '0')}`;
+    }
     const us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
     if (us) return `${us[3]}-${String(us[1]).padStart(2, '0')}-${String(us[2]).padStart(2, '0')}`;
     const parsed = new Date(s);
