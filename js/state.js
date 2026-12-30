@@ -154,12 +154,36 @@ window.CycleUndo = {
 };
 
 window.DocsHelper = {
+  normDate(v) {
+    if (!v) return '';
+    if (v instanceof Date && !isNaN(v.getTime())) {
+      return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+    }
+    const s = String(v).trim();
+    if (!s) return '';
+    const iso = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (iso) return iso[1];
+    const us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (us) return `${us[3]}-${String(us[1]).padStart(2, '0')}-${String(us[2]).padStart(2, '0')}`;
+    const parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) {
+      return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+    }
+    return s;
+  },
   matching({ empId, cycleId, date } = {}) {
     const docs = (window.AppState.documents || []).filter(d => d.status !== 'DELETED');
+    const targetDate = date ? this.normDate(date) : '';
     return docs.filter(d => {
-      if (empId && String(d.empId) !== String(empId)) return false;
-      if (cycleId && String(d.cycleId) !== String(cycleId)) return false;
-      if (date && String(d.date) !== String(date)) return false;
+      if (empId && String(d.empId).trim() !== String(empId).trim()) return false;
+      if (targetDate) {
+        const docDate = this.normDate(d.date);
+        if (!docDate || docDate !== targetDate) return false;
+        // If cycleId is provided, accept matching cycleId OR docs uploaded with blank cycleId for that same empId+date
+        if (cycleId && d.cycleId && String(d.cycleId).trim() !== String(cycleId).trim()) return false;
+        return true;
+      }
+      if (cycleId && String(d.cycleId).trim() !== String(cycleId).trim()) return false;
       return true;
     });
   },
@@ -207,7 +231,7 @@ window.DocsHelper = {
           ${d.remarks ? `<div class="tiny muted">${f.esc(d.remarks)}</div>` : ''}
         </td>
         <td>${f.esc(d.category)}</td>
-        <td class="tiny">${f.esc(d.date ? f.dateWithDay(d.date) : (d.cycleId || '—'))}</td>
+        <td class="tiny">${f.esc(d.date ? f.dateWithDay(this.normDate(d.date)) : (d.cycleId || '—'))}</td>
         <td><span class="pill ${d.status === 'APPROVED' ? 'pill-green' : (d.status === 'REJECTED' ? 'pill-red' : 'pill-amber')}">${f.esc(d.status)}</span></td>
         <td>
           ${isAdmin ? `<button class="btn btn-danger btn-sm" data-doc-del="${f.esc(d.docId)}">Delete</button>` : ''}
