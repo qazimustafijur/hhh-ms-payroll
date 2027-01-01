@@ -209,6 +209,8 @@ window.Views.timesheet = function (container) {
           <div class="tiny muted">${f.esc(f.dateWithDay(cyc.startDate))} to ${f.esc(f.dateWithDay(cyc.endDate))} · ${window.Views._statusPill(cyc.status)}</div>
         </div>
         <div class="row gap-xs wrap">
+          <button id="tsExportExcelBtn" class="btn btn-soft btn-sm" title="Export currently filtered rows to Excel (.xlsx / CSV)">Export Excel</button>
+          <button id="tsExportPdfBtn" class="btn btn-soft btn-sm" title="Export currently filtered rows to PDF">Export PDF</button>
           <button id="tsPendingDocsBtn" class="btn btn-sky btn-sm" title="Holding tray for next week's apps or prior-week arrears">Pending Docs${tsPendingCount ? ' (' + tsPendingCount + ')' : ''}</button>
           ${!locked ? `
             <label class="btn btn-sky btn-sm" style="cursor:pointer;">
@@ -900,6 +902,88 @@ window.Views.timesheet = function (container) {
       window.App.render();
       f.toast('Submitted to Checker. Maker is now view-only.');
     } catch (e) { f.toast(e.message, true); }
+  });
+
+
+  // Export currently filtered & sorted timesheet rows to Excel or PDF
+  const buildFilteredExport = () => {
+    const head = ['EmpID', 'Employee', 'Date', 'Shift', 'Clock In', 'Clock Out', 'Status', 'Total', 'Late', 'Early', 'Extra', 'PTO', 'SL', 'LWP', 'Remarks'];
+    let sTot = 0, sLate = 0, sEarly = 0, sExtra = 0, sPto = 0, sSl = 0, sLwp = 0;
+    const body = filteredEntries.map(({ t, c }) => {
+      sTot += Number(c.totalMin || 0);
+      sLate += Number(c.lateMin || 0);
+      sEarly += Number(c.earlyMin || 0);
+      sExtra += Number(c.extraMin || 0);
+      sPto += Number(t.ptoMin || 0);
+      sSl += Number(t.slMin || 0);
+      sLwp += Number(t.lwpMin || 0);
+      return [
+        String(t.empId || ''),
+        String(t.fullName || ''),
+        f.dateWithDay(t.date),
+        String(t.shiftType || 'Day'),
+        t.clockIn ? f.roundTimeHHMM(t.clockIn) : '-',
+        t.clockOut ? f.roundTimeHHMM(t.clockOut) : '-',
+        String(c.status || ''),
+        f.minToHHMM(c.totalMin),
+        c.lateMin ? f.minToHHMM(c.lateMin) : '-',
+        c.earlyMin ? f.minToHHMM(c.earlyMin) : '-',
+        c.extraMin ? f.minToHHMM(c.extraMin) : '-',
+        t.ptoMin ? f.minToHHMM(t.ptoMin) : '-',
+        t.slMin ? f.minToHHMM(t.slMin) : '-',
+        t.lwpMin ? f.minToHHMM(t.lwpMin) : '-',
+        String(t.remarks || '')
+      ];
+    });
+    const foot = [
+      `Total (${filteredEntries.length} rows)`, '', '', '', '', '', '',
+      f.minToHHMM(sTot),
+      sLate ? f.minToHHMM(sLate) : '-',
+      sEarly ? f.minToHHMM(sEarly) : '-',
+      sExtra ? f.minToHHMM(sExtra) : '-',
+      sPto ? f.minToHHMM(sPto) : '-',
+      sSl ? f.minToHHMM(sSl) : '-',
+      sLwp ? f.minToHHMM(sLwp) : '-',
+      ''
+    ];
+    return { head, body, foot };
+  };
+
+  document.getElementById('tsExportExcelBtn')?.addEventListener('click', () => {
+    if (!filteredEntries.length) return f.toast('No filtered rows to export.', true);
+    const { head, body, foot } = buildFilteredExport();
+    const baseName = `${window.PdfExport.safeName(cyc.cycleId)}_Filtered_Timesheet`;
+    if (window.XLSX) {
+      const ws = window.XLSX.utils.aoa_to_sheet([head, ...body, foot]);
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Timesheet');
+      window.XLSX.writeFile(wb, `${baseName}.xlsx`);
+      f.toast(`Exported ${filteredEntries.length} rows to Excel.`);
+    } else {
+      window.PdfExport.downloadCSV(`${baseName}.csv`, head, [...body, foot]);
+      f.toast(`Exported ${filteredEntries.length} rows to CSV.`);
+    }
+  });
+
+  document.getElementById('tsExportPdfBtn')?.addEventListener('click', () => {
+    if (!filteredEntries.length) return f.toast('No filtered rows to export.', true);
+    const { head, body, foot } = buildFilteredExport();
+    const coFull = cyc.company === 'MS' ? 'MS Produce Corp' : 'HHH Distribution LLC';
+    const filterParts = [];
+    if (tf.empIds.size > 0) filterParts.push(`${tf.empIds.size} emp(s)`);
+    if (tf.designation !== 'ALL') filterParts.push(tf.designation);
+    if (tf.shift !== 'ALL') filterParts.push(`${tf.shift} shift`);
+    if (tf.status !== 'ALL') filterParts.push(tf.status);
+    if (tf.date) filterParts.push(tf.date);
+    if (tf.issuesOnly) filterParts.push('Issues only');
+    const fltNote = filterParts.length ? ` | Filter: ${filterParts.join(', ')}` : '';
+    window.PdfExport.downloadEmployeePDF({
+      filename: `${window.PdfExport.safeName(cyc.cycleId)}_Filtered_Timesheet.pdf`,
+      title: `${coFull} — Filtered Timesheet (${cyc.cycleId})`,
+      subtitle: `Period: ${f.dateWithDay(cyc.startDate)} to ${f.dateWithDay(cyc.endDate)} | ${filteredEntries.length} of ${rows.length} rows${fltNote}`,
+      tables: [{ head, body, foot }],
+      landscape: true
+    });
   });
 
   // Restore scroll positions after DOM rebuild

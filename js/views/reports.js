@@ -256,8 +256,8 @@ window.Views.reports = function (container) {
     if (reportType === 'exec_disc') {
       const colsFull = EXEC_DISC_COLS.filter(c => activeColSet.has(c.key));
       const execRows = tcsInRange.map(r => {
-        const emp = empsAll.find(e => e.empId === String(r.empId));
-        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(emp.empId, r.date)) };
+        const emp = empsAll.find(e => String(e.empId).trim() === String(r.empId || '').trim());
+        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(r.empId, r.date)) };
       }).filter(x => isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const lateEarly = execRows.filter(x => x.c.status === 'Present' && (x.c.lateMin > 0 || x.c.earlyMin > 0));
@@ -303,9 +303,9 @@ window.Views.reports = function (container) {
     if (reportType === 'worker_disc') {
       const colsDaily = WORKER_DISC_COLS.filter(c => activeColSet.has(c.key));
       const workerRows = tcsInRange.map(r => {
-        const emp = empsAll.find(e => e.empId === String(r.empId));
-        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(emp.empId, r.date)) };
-      }).filter(x => !isExecEmp(x.emp) && !x.c.noPunchRequired);
+        const emp = empsAll.find(e => String(e.empId).trim() === String(r.empId || '').trim());
+        return { r, emp, c: window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(r.empId, r.date)) };
+      }).filter(x => x.emp && !isExecEmp(x.emp) && !x.c.noPunchRequired);
 
       const absent = workerRows.filter(x => x.c.status === 'Absent');
       const isSinglePunchW = (x) => ['In Punch Miss', 'Out Punch Miss', 'Missed Punch'].includes(x.c.status) || (!!x.r.clockIn !== !!x.r.clockOut);
