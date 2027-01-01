@@ -188,14 +188,23 @@ window.Views.timesheet = function (container) {
       </div>`;
   })() : '';
 
+  const tsPendingCount = window.DocsHelper ? window.DocsHelper.pendingDocs().length : 0;
+  const tsCycles = [...(st.cycles || [])].sort((a, b) => String(b.StartDate || b.CycleID || '').localeCompare(String(a.StartDate || a.CycleID || '')));
+
   container.innerHTML = `
-    <div class="card mb-sm">
+    <div class="card mb-sm" style="position:sticky;top:60px;z-index:25;box-shadow:0 2px 10px rgba(15,23,42,.08);">
       <div class="row between wrap gap-sm">
         <div>
-          <h3 class="card-title" style="margin:0;">Timesheet Editor — ${f.esc(cyc.cycleId)}</h3>
+          <div class="row gap-xs wrap" style="align-items:center;">
+            <h3 class="card-title" style="margin:0;">Timesheet Editor</h3>
+            <select id="tsCycleSwitch" class="input input-sm" style="width:auto;min-width:190px;font-weight:600;" title="Switch Company / Cycle">
+              ${tsCycles.map(c => `<option value="${f.esc(c.CycleID)}" ${c.CycleID === cyc.cycleId ? 'selected' : ''}>${f.esc(c.Company)} · ${f.esc(c.CycleID)}</option>`).join('')}
+            </select>
+          </div>
           <div class="tiny muted">${f.esc(f.dateWithDay(cyc.startDate))} to ${f.esc(f.dateWithDay(cyc.endDate))} · ${window.Views._statusPill(cyc.status)}</div>
         </div>
         <div class="row gap-xs wrap">
+          <button id="tsPendingDocsBtn" class="btn btn-sky btn-sm" title="Holding tray for next week's apps or prior-week arrears">Pending Docs${tsPendingCount ? ' (' + tsPendingCount + ')' : ''}</button>
           ${!locked ? `
             <label class="btn btn-sky btn-sm" style="cursor:pointer;">
               Import Daily CSV (Preview)
@@ -203,8 +212,8 @@ window.Views.timesheet = function (container) {
             </label>
             <button id="addPunchBtn" class="btn btn-primary btn-sm">+ Add Row</button>
             ${undoCount > 0 ? `<button id="tsUndoBtn" class="btn btn-soft btn-sm" title="Revert last change">Undo (${undoCount})</button>` : ''}
-            <button id="saveTimesheetBtn" class="btn btn-soft btn-sm">Save Changes</button>
-            ${canSubmitToChecker ? `<button id="submitToCheckerBtn" class="btn btn-primary btn-sm">Submit to Checker</button>` : ''}
+            <button id="saveTimesheetBtn" class="btn btn-primary btn-sm">Save Changes</button>
+            ${canSubmitToChecker ? `<button id="submitToCheckerBtn" class="btn btn-soft btn-sm">Submit to Checker</button>` : ''}
           ` : `<span class="pill pill-amber">${f.esc(lockMsg)}</span>`}
         </div>
       </div>
@@ -291,7 +300,7 @@ window.Views.timesheet = function (container) {
         </div>
       ` : ''}
 
-      <div class="table-wrap">
+      <div class="table-wrap ts-sticky-wrap" style="max-height:68vh;overflow:auto;">
         <table>
           <thead>
             <tr>
@@ -367,11 +376,13 @@ window.Views.timesheet = function (container) {
                     <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="Max SL+PTO: ${maxLeaveStr}" data-tc-hhmm="${i}" data-f="slMin" value="${t.slMin ? f.minToHHMM(t.slMin) : ''}" placeholder="00:00" ${rowDis ? 'disabled' : ''} /></td>
                     <td class="num"><input type="text" inputmode="numeric" class="input input-sm" style="width:52px;text-align:center;" title="LWP (HH:MM)" data-tc-hhmm="${i}" data-f="lwpMin" value="${t.lwpMin ? f.minToHHMM(t.lwpMin) : ''}" placeholder="00:00" ${rowDis ? 'disabled' : ''} /></td>
                     <td><input type="text" class="input input-sm" style="width:120px;" data-tc="${i}" data-f="remarks" value="${f.esc(t.remarks || '')}" ${rowDis ? 'disabled' : ''} /></td>
-                    <td class="row gap-xs">
-                      <button class="btn btn-sm btn-sky" data-ts-doc="${i}" title="Attach / view doc for this day">Doc${(() => { const n = window.DocsHelper.matching({ empId: t.empId, cycleId: cyc.cycleId, date: t.date }).length; return n ? ' (' + n + ')' : ''; })()}</button>
-                      ${(!isRowLocked && canLockDay) ? `<button class="btn btn-sm btn-primary" data-ts-lock="${i}" title="Check & Lock this day for Maker and Checker">Lock</button>` : ''}
-                      ${(isRowLocked && canUnlockDay) ? `<button class="btn btn-sm btn-soft" data-ts-unlock="${i}" title="Unlock this day for editing">Unlock</button>` : ''}
-                      ${(!rowDis && !locked) ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}
+                    <td style="vertical-align:middle;">
+                      <div class="row gap-xs" style="align-items:center;flex-wrap:nowrap;">
+                        <button class="btn btn-sm btn-sky" data-ts-doc="${i}" title="Attach / view doc for this day">Doc${(() => { const n = window.DocsHelper.matching({ empId: t.empId, cycleId: cyc.cycleId, date: t.date }).length; return n ? ' (' + n + ')' : ''; })()}</button>
+                        ${(!isRowLocked && canLockDay) ? `<button class="btn btn-sm btn-primary" data-ts-lock="${i}" title="Check & Lock this day for Maker and Checker">Lock</button>` : ''}
+                        ${(isRowLocked && canUnlockDay) ? `<button class="btn btn-sm btn-soft" data-ts-unlock="${i}" title="Unlock this day for editing">Unlock</button>` : ''}
+                        ${(!rowDis && !locked) ? `<button class="btn btn-sm btn-danger" data-del-tc="${i}">&times;</button>` : ''}
+                      </div>
                     </td>
                   </tr>`;
                 };
@@ -863,6 +874,14 @@ window.Views.timesheet = function (container) {
     window.Views.timesheet(container);
   });
 
+  document.getElementById('tsPendingDocsBtn')?.addEventListener('click', () => window.DocsHelper.openPendingModal(cyc.company));
+  document.getElementById('tsCycleSwitch')?.addEventListener('change', async (ev) => {
+    const cid = ev.target.value;
+    if (!cid || cid === cyc.cycleId) return;
+    try {
+      await window.App.openCycle(cid);
+    } catch (e) { f.toast(e.message, true); }
+  });
   document.getElementById('saveTimesheetBtn')?.addEventListener('click', () => window.App.saveActiveCycle());
   document.getElementById('submitToCheckerBtn')?.addEventListener('click', async () => {
     if (!confirm('Submit this cycle to Checker? Once submitted, Maker becomes view-only.')) return;

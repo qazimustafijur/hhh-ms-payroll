@@ -405,3 +405,12 @@ tr.row-danger td { background: var(--red-soft) !important; }
 @keyframes pgo-spin {
   to { transform: rotate(360deg); }
 }
+
+/* Sticky table header row for Timesheet Editor */
+.ts-sticky-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #ecfdf5;
+  box-shadow: inset 0 -1px 0 #bbf7d0;
+}

@@ -194,6 +194,170 @@ window.DocsHelper = {
       return true;
     });
   },
+  pendingDocs() {
+    return (window.AppState.documents || []).filter(d =>
+      d.status !== 'DELETED' && (String(d.empId) === 'PENDING' || String(d.cycleId) === 'PENDING')
+    );
+  },
+  openPendingModal(defaultCompany = '') {
+    const st = window.AppState;
+    const f = window.Fmt;
+    const isAdmin = window.Auth.hasRole('ADMIN');
+    const canUpload = window.Auth.hasRole('MAKER');
+    const list = this.pendingDocs();
+    const emps = (st.employees || []).filter(e => e.status !== 'Left').sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || '')));
+    const cycles = [...(st.cycles || [])].sort((a, b) => String(b.StartDate || b.CycleID || '').localeCompare(String(a.StartDate || a.CycleID || '')));
+    const coDefault = defaultCompany || (st.activeCycle && st.activeCycle.company) || 'HHH';
+
+    const rowsHtml = list.length ? list.map(d => `
+      <tr>
+        <td>
+          <a href="${f.esc(d.driveUrl)}" target="_blank" rel="noopener" style="color:var(--sky);font-weight:700;">${f.esc(d.fileName)}</a>
+          ${d.remarks ? `<div class="tiny muted">${f.esc(d.remarks)}</div>` : ''}
+        </td>
+        <td><span class="pill pill-sky">${f.esc(d.company || 'BOTH')}</span></td>
+        <td>${f.esc(d.category || 'Other')}</td>
+        <td class="tiny">${f.esc(d.date ? f.dateWithDay(this.normDate(d.date)) : '—')}</td>
+        <td class="row gap-xs">
+          ${canUpload ? `<button class="btn btn-primary btn-sm" data-pd-assign="${f.esc(d.docId)}">Assign</button>` : ''}
+          ${isAdmin ? `<button class="btn btn-danger btn-sm" data-pd-del="${f.esc(d.docId)}">Delete</button>` : ''}
+        </td>
+      </tr>
+    `).join('') : `<tr><td colspan="5" class="muted">No pending documents waiting to be assigned.</td></tr>`;
+
+    const body = `
+      <div class="tiny muted mb-sm">Hold next week's applications, previous-week arrears, or unassigned documents here. Click <strong>Assign</strong> anytime to attach a file to a specific Employee, Cycle, and Date.</div>
+      <div class="table-wrap mb-sm">
+        <table>
+          <thead><tr><th>File / Note</th><th>Company</th><th>Category</th><th>Target Date</th><th>Action</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <div id="pdAssignBox" style="display:none;margin-bottom:12px;padding:12px;background:var(--sky-soft);border:1px solid var(--sky-border);border-radius:8px;">
+        <div class="tiny" style="font-weight:700;color:var(--sky);margin-bottom:8px;">Assign Pending Document</div>
+        <input type="hidden" id="pdAssignDocId" />
+        <div class="form-grid">
+          <div class="field"><label>Employee</label>
+            <select id="pdAssignEmp" class="input input-sm">
+              <option value="">— Select Employee —</option>
+              ${emps.map(e => `<option value="${f.esc(e.empId)}">${f.esc(e.fullName)} (${f.esc(e.company)})</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>Payroll Cycle</label>
+            <select id="pdAssignCycle" class="input input-sm">
+              <option value="">— Select Cycle (optional) —</option>
+              ${cycles.map(c => `<option value="${f.esc(c.CycleID)}">${f.esc(c.CycleID)} (${f.esc(c.Company)})</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>Date (for Timesheet link)</label>
+            <input type="date" id="pdAssignDate" class="input input-sm" />
+          </div>
+          <div class="field"><label>Note / Remarks</label>
+            <input type="text" id="pdAssignRemarks" class="input input-sm" placeholder="Optional note" />
+          </div>
+        </div>
+        <div class="row gap-xs mt-sm">
+          <button id="pdConfirmAssignBtn" class="btn btn-primary btn-sm">Confirm Assign</button>
+          <button id="pdCancelAssignBtn" class="btn btn-soft btn-sm">Cancel</button>
+        </div>
+      </div>
+      ${canUpload ? `
+        <div style="padding:12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;">
+          <div class="tiny" style="font-weight:700;color:var(--green);margin-bottom:6px;">Upload New Pending Document</div>
+          <div class="form-grid">
+            <div class="field"><label>File (PDF, Image, Excel, max 10 MB)</label><input type="file" id="pdFileInput" class="input input-sm" /></div>
+            <div class="field"><label>Company</label>
+              <select id="pdCompany" class="input input-sm">
+                <option value="HHH" ${coDefault === 'HHH' ? 'selected' : ''}>HHH Distribution LLC</option>
+                <option value="MS" ${coDefault === 'MS' ? 'selected' : ''}>MS Produce Corp</option>
+                <option value="BOTH" ${coDefault === 'BOTH' ? 'selected' : ''}>Both Companies</option>
+              </select>
+            </div>
+            <div class="field"><label>Category</label>
+              <select id="pdCat" class="input input-sm">
+                ${['Leave App', 'Next Week App', 'Prior Week Arrear', 'Medical Note', 'Loan Agreement', 'Other'].map(c => `<option value="${c}">${c}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>Expected Date (optional)</label><input type="date" id="pdDate" class="input input-sm" /></div>
+            <div class="field"><label>Remarks / Note</label><input type="text" id="pdRemarks" class="input input-sm" placeholder="e.g. For next week's sick leave" /></div>
+          </div>
+          <button id="pdUploadBtn" class="btn btn-primary btn-sm mt-sm">Upload to Pending Tray</button>
+        </div>
+      ` : ''}
+    `;
+
+    window.App.openModal(`Pending Documents Tray (${list.length})`, body, [
+      { label: 'Close', cls: 'btn-soft', onClick: () => window.App.closeModal() }
+    ]);
+
+    document.querySelectorAll('[data-pd-assign]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const doc = list.find(x => x.docId === btn.dataset.pdAssign);
+        if (!doc) return;
+        document.getElementById('pdAssignDocId').value = doc.docId;
+        document.getElementById('pdAssignDate').value = doc.date ? this.normDate(doc.date) : '';
+        document.getElementById('pdAssignRemarks').value = doc.remarks || '';
+        if (st.activeCycle?.cycleId) document.getElementById('pdAssignCycle').value = st.activeCycle.cycleId;
+        document.getElementById('pdAssignBox').style.display = 'block';
+      });
+    });
+
+    document.getElementById('pdCancelAssignBtn')?.addEventListener('click', () => {
+      document.getElementById('pdAssignBox').style.display = 'none';
+    });
+
+    document.getElementById('pdConfirmAssignBtn')?.addEventListener('click', async () => {
+      const docId = document.getElementById('pdAssignDocId').value;
+      const empId = document.getElementById('pdAssignEmp').value;
+      const cycleId = document.getElementById('pdAssignCycle').value;
+      const date = document.getElementById('pdAssignDate').value;
+      const remarks = document.getElementById('pdAssignRemarks').value.trim();
+      if (!empId && !cycleId) return f.toast('Select an Employee or Cycle first.', true);
+      try {
+        await window.API.call('assignPendingDocument', { docId, empId, cycleId, date, remarks });
+        await window.App.refreshBootstrap();
+        window.DocsHelper.openPendingModal(defaultCompany);
+        f.toast('Pending document assigned!');
+      } catch (e) { f.toast(e.message, true); }
+    });
+
+    document.querySelectorAll('[data-pd-del]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Delete this pending document?')) return;
+        try {
+          await window.API.call('deleteDocument', { docId: btn.dataset.pdDel });
+          await window.App.refreshBootstrap();
+          window.DocsHelper.openPendingModal(defaultCompany);
+          f.toast('Pending document deleted.');
+        } catch (e) { f.toast(e.message, true); }
+      });
+    });
+
+    document.getElementById('pdUploadBtn')?.addEventListener('click', async () => {
+      const file = document.getElementById('pdFileInput')?.files?.[0];
+      if (!file) return f.toast('Select a file first.', true);
+      if (file.size > 10 * 1024 * 1024) return f.toast('File too large (max 10 MB).', true);
+      try {
+        const base64Data = await window.DocsHelper.readFileBase64(file);
+        await window.API.call('uploadDocument', {
+          isGlobal: false,
+          company: document.getElementById('pdCompany').value,
+          empId: 'PENDING',
+          empName: 'Pending Assignment',
+          cycleId: 'PENDING',
+          date: document.getElementById('pdDate').value || '',
+          category: document.getElementById('pdCat').value,
+          remarks: document.getElementById('pdRemarks').value.trim(),
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          base64Data
+        });
+        await window.App.refreshBootstrap();
+        window.DocsHelper.openPendingModal(defaultCompany);
+        f.toast('Uploaded to Pending Documents tray.');
+      } catch (e) { f.toast(e.message, true); }
+    });
+  },
   linksHtml({ empId, cycleId, date } = {}) {
     const list = this.matching({ empId, cycleId, date });
     if (!list.length) return '<span class="muted tiny">—</span>';

@@ -94,7 +94,7 @@ window.Views.rules = function (container) {
           <h3 class="card-title" style="margin:0;">Global Documents (HR Policy, Leave Policy, Handbooks)</h3>
           <div class="tiny muted">Stored in Google Drive <code>Payroll_Archive / Global_Documents / [Shared | HHH | MS]</code>. Viewable by anyone with the link.</div>
         </div>
-        <button id="openGlobalDocsBtn" class="btn btn-sky btn-sm">Open Global Documents (${window.DocsHelper ? window.DocsHelper.matching({ empId: 'GLOBAL' }).length : 0})</button>
+        <div class="row gap-xs wrap"><button id="openGlobalDocsBtn" class="btn btn-sky btn-sm">Open Global Documents (${window.DocsHelper ? window.DocsHelper.matching({ empId: 'GLOBAL' }).length : 0})</button><button id="ruPendingDocsBtn" class="btn btn-soft btn-sm">Pending Docs (${window.DocsHelper ? window.DocsHelper.pendingDocs().length : 0})</button></div>
       </div>
     </div>
 
@@ -456,6 +456,7 @@ window.Views.rules = function (container) {
       f.toast(`Synced ${res.count || 0} employee folders in Google Drive.`);
     } catch (e) { f.toast(e.message, true); }
   });
+  document.getElementById('ruPendingDocsBtn')?.addEventListener('click', () => window.DocsHelper.openPendingModal('BOTH'));
   document.getElementById('openGlobalDocsBtn')?.addEventListener('click', () => {
     window.DocsHelper.openModal({ isGlobal: true, company: 'BOTH' });
   });
