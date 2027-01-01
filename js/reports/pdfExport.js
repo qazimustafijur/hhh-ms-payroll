@@ -134,8 +134,8 @@ window.PdfExport = {
   h2 { margin: 12px 0 6px; font-size: 13px; color: #1e7bb8; }
   .meta { color: #5d706b; margin-bottom: 10px; font-size: 11px; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  th, td { border: 1px solid #cbd7d3; padding: 4px 6px; text-align: left; }
-  th { background: #e6f4ea; font-weight: 700; }
+  th, td { border: 1px solid #dce5e2; padding: 4px 6px; text-align: left; }
+  th, th.num { background: #e6f4ea; font-weight: 700; text-align: center; }
   .num { text-align: right; }
   .calc-box { margin-top: 12px; border: 1px solid #b4d8ef; background: #e6f3fb; padding: 10px 12px; width: 360px; border-radius: 6px; }
   .calc-row { display: flex; justify-content: space-between; padding: 2px 0; }

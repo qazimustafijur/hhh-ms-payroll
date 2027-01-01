@@ -272,8 +272,9 @@ select.hover-select:disabled { cursor: default; opacity: 0.85; }
 /* Tables */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
-th, td { border-bottom: 1px solid var(--border); padding: 5px 6px; text-align: left; vertical-align: middle; }
-th { background: var(--green-soft); color: var(--text); font-weight: 700; white-space: nowrap; }
+th, td { border-bottom: 1px solid var(--border); border-right: 1px solid #e6edf0; padding: 5px 6px; text-align: left; vertical-align: middle; }
+th:last-child, td:last-child { border-right: none; }
+th, th.num { background: var(--green-soft); color: var(--text); font-weight: 700; white-space: nowrap; text-align: center; }
 th.sortable { cursor: pointer; user-select: none; }
 th.sortable:hover { background: #d4ecdc; }
 .sort-ind { font-size: 10px; opacity: 0.55; margin-left: 3px; }

@@ -376,25 +376,40 @@ window.Views.reports = function (container) {
       return { title, html, landscape: true };
     }
 
-    // 5. All Staff Attendance Matrix
+    // 5. All Staff Attendance Matrix (sortable)
+    const S = window.TableSort;
     const dates = [...new Set(tcsInRange.map(t => t.date))].sort();
     const list = genMode === 'by_type'
       ? empsByShift.filter(e => selectedTypes.has(String(e.designation || 'Worker')))
       : empsByShift;
+    const matrixRows = list.map(e => {
+      let sum = 0;
+      const dayMap = {};
+      dates.forEach(d => {
+        const rec = tcsInRange.find(t => String(t.empId) === String(e.empId) && t.date === d);
+        if (!rec) { dayMap[d] = { html: '<td style="text-align:center;">-</td>', sortVal: -1 }; return; }
+        const c = window.RulesEngine.computeRow(rec, e, effRules, getDayWaive(e.empId, rec.date));
+        sum += c.totalMin;
+        const txt = c.totalMin > 0 ? f.minToHHMM(c.totalMin) : f.esc(c.status);
+        dayMap[d] = { html: `<td class="num">${txt}</td>`, sortVal: c.totalMin > 0 ? c.totalMin : 0 };
+      });
+      return { emp: e, dayMap, totalMin: sum };
+    });
+    const matrixGetters = {
+      emp: r => r.emp.fullName || '',
+      type: r => r.emp.designation || '',
+      shift: r => r.emp.shiftType || '',
+      total: r => r.totalMin
+    };
+    dates.forEach(d => { matrixGetters['d_' + d] = r => r.dayMap[d].sortVal; });
+    const sortedMatrix = S ? S.apply(matrixRows, 'matrix', matrixGetters) : matrixRows;
     const html = `
       <h1>Attendance Matrix Grid — ${f.esc(coFull)}${f.esc(shiftLabel)}</h1>
       <div class="meta">Period: ${f.esc(dateTag)}</div>
-      <table><thead><tr><th>Employee</th><th>Type</th><th>Shift</th>${dates.map(d => `<th>${f.esc(d.slice(5))}</th>`).join('')}<th class="num">Total Hrs</th></tr></thead>
-      <tbody>${list.map(e => {
-        let sum = 0;
-        const cells = dates.map(d => {
-          const rec = tcsInRange.find(t => String(t.empId) === String(e.empId) && t.date === d);
-          if (!rec) return '<td>-</td>';
-          const c = window.RulesEngine.computeRow(rec, e, effRules, getDayWaive(e.empId, rec.date));
-          sum += c.totalMin;
-          return `<td class="num">${c.totalMin > 0 ? f.minToHHMM(c.totalMin) : f.esc(c.status)}</td>`;
-        }).join('');
-        return `<tr><td><span class="emp-name">${f.esc(e.fullName)}</span></td><td>${f.esc(e.designation)}</td><td>${f.esc(e.shiftType)}</td>${cells}<td class="num"><strong>${f.minToHHMM(sum)}</strong></td></tr>`;
+      <table><thead><tr>${S ? S.th('Employee', 'matrix', 'emp') : '<th>Employee</th>'}${S ? S.th('Type', 'matrix', 'type') : '<th>Type</th>'}${S ? S.th('Shift', 'matrix', 'shift') : '<th>Shift</th>'}${dates.map(d => S ? S.th(f.esc(d.slice(5)), 'matrix', 'd_' + d) : `<th>${f.esc(d.slice(5))}</th>`).join('')}${S ? S.th('Total Hrs', 'matrix', 'total', 'num') : '<th class="num">Total Hrs</th>'}</tr></thead>
+      <tbody>${sortedMatrix.map(r => {
+        const cells = dates.map(d => r.dayMap[d].html).join('');
+        return `<tr><td><span class="emp-name">${f.esc(r.emp.fullName)}</span></td><td style="text-align:center;">${f.esc(r.emp.designation)}</td><td style="text-align:center;">${f.esc(r.emp.shiftType)}</td>${cells}<td class="num"><strong>${f.minToHHMM(r.totalMin)}</strong></td></tr>`;
       }).join('')}</tbody></table>
       ${pgoFooter()}`;
     return { title: `${cyc.cycleId}${shiftLabel} Attendance Grid`, html, landscape: true };
@@ -617,5 +632,8 @@ window.Views.reports = function (container) {
     f.toast(`Downloading ${targetEmps.length} separate PDF file${targetEmps.length > 1 ? 's' : ''}...`);
   });
 
+  if (window.TableSort && reportType === 'matrix') {
+    window.TableSort.bind(container, 'matrix', () => window.Views.reports(container));
+  }
   document.getElementById('printReportBtn').addEventListener('click', () => window.PdfExport.openPrintDocument(preview.title, preview.html, preview.landscape));
 };

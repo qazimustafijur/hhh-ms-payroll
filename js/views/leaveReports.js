@@ -128,7 +128,23 @@ window.Views.leaveReports = function (container) {
     };
   });
 
-  const summaryRows = buildSummaryRows();
+  const S = window.TableSort;
+  const rawSummaryRows = buildSummaryRows();
+  const summaryRows = S ? S.apply(rawSummaryRows, 'leaveSummary', {
+    sl: r => r.sl || '',
+    emp: r => r.emp.fullName || '',
+    company: r => r.emp.company || '',
+    cat: r => r.cat || '',
+    ptoEnt: r => r.ptoEnt,
+    ptoCons: r => r.ptoCons,
+    ptoBal: r => r.ptoBal,
+    slEnt: r => r.slEnt,
+    slCons: r => r.slCons,
+    slBal: r => r.slBal,
+    lwpCons: r => r.lwpCons,
+    remarks: r => r.remarks || ''
+  }) : rawSummaryRows;
+  const thR2 = (label, key, cls = '') => S ? S.th(label, 'leaveSummary', key, cls).replace('<th ', '<th rowspan="2" ') : `<th rowspan="2" class="${cls}">${label}</th>`;
 
   const summaryHtml = `
     <h1>Leave Record Summary (${f.esc(st.year)}) — ${scope === 'ALL' ? 'HHH & MS' : f.esc(scope)}</h1>
@@ -136,15 +152,15 @@ window.Views.leaveReports = function (container) {
     <table>
       <thead>
         <tr>
-          <th rowspan="2">SL</th><th rowspan="2">Employee Name</th><th rowspan="2">Company</th><th rowspan="2">Category</th>
+          ${thR2('SL', 'sl')}${thR2('Employee Name', 'emp')}${thR2('Company', 'company')}${thR2('Category', 'cat')}
           ${flt.types.has('PTO') ? '<th colspan="3" style="text-align:center;">Paid Time Off (PTO)/hr</th>' : ''}
           ${flt.types.has('SL') ? '<th colspan="3" style="text-align:center;">Sick Leave (SL)/hr</th>' : ''}
-          ${flt.types.has('LWP') ? '<th rowspan="2" class="num">LWP Consumed/hr</th>' : ''}
-          <th rowspan="2">Remarks</th>
+          ${flt.types.has('LWP') ? thR2('LWP Consumed/hr', 'lwpCons', 'num') : ''}
+          ${thR2('Remarks', 'remarks')}
         </tr>
         <tr>
-          ${flt.types.has('PTO') ? '<th class="num">Ent.</th><th class="num">Cons.</th><th class="num">Bal.</th>' : ''}
-          ${flt.types.has('SL') ? '<th class="num">Ent.</th><th class="num">Cons.</th><th class="num">Bal.</th>' : ''}
+          ${flt.types.has('PTO') ? `${S ? S.th('Ent.', 'leaveSummary', 'ptoEnt', 'num') : '<th class="num">Ent.</th>'}${S ? S.th('Cons.', 'leaveSummary', 'ptoCons', 'num') : '<th class="num">Cons.</th>'}${S ? S.th('Bal.', 'leaveSummary', 'ptoBal', 'num') : '<th class="num">Bal.</th>'}` : ''}
+          ${flt.types.has('SL') ? `${S ? S.th('Ent.', 'leaveSummary', 'slEnt', 'num') : '<th class="num">Ent.</th>'}${S ? S.th('Cons.', 'leaveSummary', 'slCons', 'num') : '<th class="num">Cons.</th>'}${S ? S.th('Bal.', 'leaveSummary', 'slBal', 'num') : '<th class="num">Bal.</th>'}` : ''}
         </tr>
       </thead>
       <tbody>
@@ -317,4 +333,6 @@ window.Views.leaveReports = function (container) {
   document.getElementById('lvPrintBtn').addEventListener('click', () => {
     window.PdfExport.openPrintDocument(`Leave Record ${st.year}`, previewHtml, true);
   });
+
+  if (window.TableSort) window.TableSort.bind(container, 'leaveSummary', () => window.Views.leaveReports(container));
 };
