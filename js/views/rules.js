@@ -54,12 +54,14 @@ window.Views.rules = function (container) {
               <tr><th>Email</th><th>Name</th><th>Role</th><th>Company Scope</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody>
-              ${users.length ? users.map(u => `
+              ${users.length ? users.map(u => {
+                const isPrimary = Boolean(u.isPrimaryAdmin) || (st.user && st.user.isPrimaryAdmin && String(u.email).toLowerCase() === String(st.user.email).toLowerCase());
+                return `
                 <tr>
-                  <td><strong>${f.esc(u.email)}</strong></td>
+                  <td><strong>${f.esc(u.email)}</strong>${isPrimary ? ` <span class="pill pill-green" style="font-size:10px;padding:1px 6px;">Primary Admin</span>` : ''}</td>
                   <td>${f.esc(u.name)}</td>
                   <td>
-                    <select class="input input-sm" data-u-role="${f.esc(u.email)}">
+                    <select class="input input-sm" data-u-role="${f.esc(u.email)}" ${isPrimary ? 'disabled title="Primary Admin role cannot be changed"' : ''}>
                       ${['MAKER', 'CHECKER', 'APPROVER', 'ADMIN'].map(rl => `<option value="${rl}" ${u.role === rl ? 'selected' : ''}>${rl}</option>`).join('')}
                     </select>
                   </td>
@@ -69,14 +71,15 @@ window.Views.rules = function (container) {
                     </select>
                   </td>
                   <td>
-                    <label class="tiny" style="cursor:pointer;">
-                      <input type="checkbox" data-u-active="${f.esc(u.email)}" ${u.active ? 'checked' : ''} /> ${u.active ? 'Active' : 'Disabled'}
+                    <label class="tiny" style="cursor:${isPrimary ? 'default' : 'pointer'};">
+                      <input type="checkbox" data-u-active="${f.esc(u.email)}" ${u.active ? 'checked' : ''} ${isPrimary ? 'disabled title="Primary Admin cannot be deactivated"' : ''} /> ${u.active ? 'Active' : 'Disabled'}
                     </label>
                   </td>
                   <td>
-                    <button class="btn btn-danger btn-sm" data-u-del="${f.esc(u.email)}">Remove</button>
+                    ${isPrimary ? `<span class="tiny muted">Protected</span>` : `<button class="btn btn-danger btn-sm" data-u-del="${f.esc(u.email)}">Remove</button>`}
                   </td>
-                </tr>`).join('') : `<tr><td colspan="6" class="muted">No users loaded yet. Add a user above.</td></tr>`}
+                </tr>`;
+              }).join('') : `<tr><td colspan="6" class="muted">No users loaded yet. Add a user above.</td></tr>`}
             </tbody>
           </table>
         </div>
