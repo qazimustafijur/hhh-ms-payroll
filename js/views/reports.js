@@ -192,7 +192,19 @@ window.Views.reports = function (container) {
         case 'pto': return r.ptoMin ? f.minToHHMM(r.ptoMin) : '-';
         case 'sl': return r.slMin ? f.minToHHMM(r.slMin) : '-';
         case 'lwp': return r.lwpMin ? f.minToHHMM(r.lwpMin) : '-';
-        case 'remarks': return f.esc(r.remarks || '');
+        case 'remarks': {
+          const baseText = String(r.remarks || '').trim();
+          const rowDocs = window.DocsHelper ? window.DocsHelper.matching({ empId: emp.empId, cycleId: cyc.cycleId, date: r.date }) : [];
+          if (!rowDocs.length) return f.esc(baseText);
+          if (rowDocs.length === 1 && rowDocs[0].driveUrl) {
+            const label = baseText || rowDocs[0].category || rowDocs[0].fileName || 'Doc';
+            return `<a href="${f.esc(rowDocs[0].driveUrl)}" target="_blank" rel="noopener" title="${f.esc(rowDocs[0].fileName || label)}" style="color:#000000;text-decoration:underline;">${f.esc(label)}</a>`;
+          }
+          const linksHtml = rowDocs.filter(d => d.driveUrl).map(d =>
+            `<a href="${f.esc(d.driveUrl)}" target="_blank" rel="noopener" title="${f.esc(d.fileName || '')}" style="color:#000000;text-decoration:underline;">${f.esc(d.category || d.fileName || 'Doc')}</a>`
+          ).join(', ');
+          return baseText ? `${f.esc(baseText)} (${linksHtml})` : linksHtml;
+        }
         default: return '';
       }
     };
@@ -541,9 +553,29 @@ window.Views.reports = function (container) {
         lwp: r.lwpMin ? f.minToHHMM(r.lwpMin) : '-', remarks: r.remarks || ''
       }[key] ?? '');
 
+      const remarksColIdx = cols.findIndex(col => col.key === 'remarks');
+      const cellLinks = [];
       const body = rows.map(r => {
         const c = window.RulesEngine.computeRow(r, emp, effRules, getDayWaive(emp.empId, r.date));
-        return cols.map(col => valFor(r, c, col.key));
+        const rowLinkArr = new Array(cols.length).fill(null);
+        const rowDocs = (remarksColIdx >= 0 && window.DocsHelper)
+          ? window.DocsHelper.matching({ empId: emp.empId, cycleId: cyc.cycleId, date: r.date }).filter(d => d.driveUrl)
+          : [];
+        if (rowDocs.length) {
+          rowLinkArr[remarksColIdx] = rowDocs.map(d => ({ label: d.category || d.fileName || 'Doc', url: d.driveUrl }));
+        }
+        cellLinks.push(rowLinkArr);
+        return cols.map(col => {
+          if (col.key === 'remarks' && rowDocs.length) {
+            const baseText = String(r.remarks || '').trim();
+            if (rowDocs.length === 1) {
+              return baseText || rowDocs[0].category || rowDocs[0].fileName || 'Doc';
+            }
+            const labels = rowDocs.map(d => d.category || d.fileName || 'Doc').join('\n');
+            return baseText ? `${baseText}\n${labels}` : labels;
+          }
+          return valFor(r, c, col.key);
+        });
       });
       const foot = cols.map((col, idx) => {
         if (idx === 0) return `Total (${summary.workedDays}d)`;
@@ -575,7 +607,7 @@ window.Views.reports = function (container) {
           filename: `${window.PdfExport.safeName(emp.fullName)}_${cyc.cycleId}_Timecard.pdf`,
           title: `${coFull} — ${emp.fullName}`,
           subtitle: `Timecard Report${shiftLabel}  |  ID: ${emp.empId} | Type: ${emp.designation} | Shift: ${emp.shiftType} | Period: ${dateTag}`,
-          tables: [{ head: cols.map(col => col.label), body, foot }],
+          tables: [{ head: cols.map(col => col.label), body, foot, cellLinks }],
           summaryLines,
           landscape: cols.length > 9
         });

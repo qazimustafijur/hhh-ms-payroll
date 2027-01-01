@@ -53,7 +53,26 @@ window.PdfExport = {
         margin: { left: 32, right: 32 },
         styles: { fontSize: 8.2, cellPadding: 4, lineColor: [203, 215, 211], lineWidth: 0.5 },
         headStyles: { fillColor: [230, 244, 234], textColor: [31, 45, 42], fontStyle: 'bold' },
-        footStyles: { fillColor: [241, 245, 249], textColor: [31, 45, 42], fontStyle: 'bold' }
+        footStyles: { fillColor: [241, 245, 249], textColor: [31, 45, 42], fontStyle: 'bold' },
+        didDrawCell: function (data) {
+          if (data.section !== 'body' || !tbl.cellLinks) return;
+          const rowLinks = tbl.cellLinks[data.row.index];
+          const links = rowLinks && rowLinks[data.column.index];
+          if (!links || !links.length) return;
+          if (links.length === 1 && links[0].url) {
+            // Single doc: whole remarks cell is clickable (like Ctrl+K on the remark)
+            doc.link(data.cell.x, data.cell.y, data.cell.width, data.cell.height, { url: links[0].url });
+          } else {
+            // Multiple docs: split clickable areas vertically per line in cell
+            const lines = Array.isArray(data.cell.text) ? data.cell.text : [String(data.cell.text || '')];
+            const usable = links.filter(l => l && l.url);
+            const bandH = data.cell.height / Math.max(usable.length, 1);
+            usable.forEach((lk, li) => {
+              doc.link(data.cell.x, data.cell.y + li * bandH, data.cell.width, bandH, { url: lk.url });
+            });
+            void lines;
+          }
+        }
       });
       y = doc.lastAutoTable.finalY + 14;
     });
