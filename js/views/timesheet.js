@@ -905,11 +905,29 @@ window.Views.timesheet = function (container) {
   });
 
 
-  // Export currently filtered & sorted timesheet rows to Excel or PDF
+  // Export currently filtered, sorted & grouped timesheet rows to Excel or PDF
   const buildFilteredExport = () => {
     const head = ['EmpID', 'Employee', 'Date', 'Shift', 'Clock In', 'Clock Out', 'Status', 'Total', 'Late', 'Early', 'Extra', 'PTO', 'SL', 'LWP', 'Remarks'];
+    const rowToArr = ({ t, c }) => [
+      String(t.empId || ''),
+      String(t.fullName || ''),
+      f.dateWithDay(t.date),
+      String(t.shiftType || 'Day'),
+      t.clockIn ? f.roundTimeHHMM(t.clockIn) : '-',
+      t.clockOut ? f.roundTimeHHMM(t.clockOut) : '-',
+      String(c.status || ''),
+      f.minToHHMM(c.totalMin),
+      c.lateMin ? f.minToHHMM(c.lateMin) : '-',
+      c.earlyMin ? f.minToHHMM(c.earlyMin) : '-',
+      c.extraMin ? f.minToHHMM(c.extraMin) : '-',
+      t.ptoMin ? f.minToHHMM(t.ptoMin) : '-',
+      t.slMin ? f.minToHHMM(t.slMin) : '-',
+      t.lwpMin ? f.minToHHMM(t.lwpMin) : '-',
+      String(t.remarks || '')
+    ];
+
     let sTot = 0, sLate = 0, sEarly = 0, sExtra = 0, sPto = 0, sSl = 0, sLwp = 0;
-    const body = filteredEntries.map(({ t, c }) => {
+    filteredEntries.forEach(({ t, c }) => {
       sTot += Number(c.totalMin || 0);
       sLate += Number(c.lateMin || 0);
       sEarly += Number(c.earlyMin || 0);
@@ -917,24 +935,52 @@ window.Views.timesheet = function (container) {
       sPto += Number(t.ptoMin || 0);
       sSl += Number(t.slMin || 0);
       sLwp += Number(t.lwpMin || 0);
-      return [
-        String(t.empId || ''),
-        String(t.fullName || ''),
-        f.dateWithDay(t.date),
-        String(t.shiftType || 'Day'),
-        t.clockIn ? f.roundTimeHHMM(t.clockIn) : '-',
-        t.clockOut ? f.roundTimeHHMM(t.clockOut) : '-',
-        String(c.status || ''),
-        f.minToHHMM(c.totalMin),
-        c.lateMin ? f.minToHHMM(c.lateMin) : '-',
-        c.earlyMin ? f.minToHHMM(c.earlyMin) : '-',
-        c.extraMin ? f.minToHHMM(c.extraMin) : '-',
-        t.ptoMin ? f.minToHHMM(t.ptoMin) : '-',
-        t.slMin ? f.minToHHMM(t.slMin) : '-',
-        t.lwpMin ? f.minToHHMM(t.lwpMin) : '-',
-        String(t.remarks || '')
-      ];
     });
+
+    let body = [];
+    if (tf.groupBy && tf.groupBy !== 'NONE') {
+      const keyFn = ({ t, emp, c }) => {
+        if (tf.groupBy === 'emp') return `${t.fullName || t.empId} (${t.empId})`;
+        if (tf.groupBy === 'desig') return getDesig(emp);
+        if (tf.groupBy === 'date') return t.date ? f.dateWithDay(t.date) : 'No Date';
+        if (tf.groupBy === 'shift') return `${t.shiftType || 'Day'} Shift`;
+        if (tf.groupBy === 'status') return c.status || 'Present';
+        return 'All';
+      };
+      const groups = new Map();
+      filteredEntries.forEach(item => {
+        const k = keyFn(item);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(item);
+      });
+      const collapsed = window._tsCollapsedGroups instanceof Set ? window._tsCollapsedGroups : new Set();
+      [...groups.entries()].forEach(([gKey, items]) => {
+        const gTot = items.reduce((s, x) => s + Number(x.c.totalMin || 0), 0);
+        const gLate = items.reduce((s, x) => s + Number(x.c.lateMin || 0), 0);
+        const gEarly = items.reduce((s, x) => s + Number(x.c.earlyMin || 0), 0);
+        const gExtra = items.reduce((s, x) => s + Number(x.c.extraMin || 0), 0);
+        const gPto = items.reduce((s, x) => s + Number(x.t.ptoMin || 0), 0);
+        const gSl = items.reduce((s, x) => s + Number(x.t.slMin || 0), 0);
+        const gLwp = items.reduce((s, x) => s + Number(x.t.lwpMin || 0), 0);
+        body.push([
+          `[GROUP] ${gKey} (${items.length} row${items.length === 1 ? '' : 's'})`, '', '', '', '', '', '',
+          f.minToHHMM(gTot),
+          gLate ? f.minToHHMM(gLate) : '-',
+          gEarly ? f.minToHHMM(gEarly) : '-',
+          gExtra ? f.minToHHMM(gExtra) : '-',
+          gPto ? f.minToHHMM(gPto) : '-',
+          gSl ? f.minToHHMM(gSl) : '-',
+          gLwp ? f.minToHHMM(gLwp) : '-',
+          ''
+        ]);
+        if (!collapsed.has(gKey)) {
+          items.forEach(it => body.push(rowToArr(it)));
+        }
+      });
+    } else {
+      body = filteredEntries.map(rowToArr);
+    }
+
     const foot = [
       `Total (${filteredEntries.length} rows)`, '', '', '', '', '', '',
       f.minToHHMM(sTot),
@@ -976,6 +1022,7 @@ window.Views.timesheet = function (container) {
     if (tf.status !== 'ALL') filterParts.push(tf.status);
     if (tf.date) filterParts.push(tf.date);
     if (tf.issuesOnly) filterParts.push('Issues only');
+    if (tf.groupBy && tf.groupBy !== 'NONE') filterParts.push(`Grouped by ${tf.groupBy}`);
     const fltNote = filterParts.length ? ` | Filter: ${filterParts.join(', ')}` : '';
     window.PdfExport.downloadEmployeePDF({
       filename: `${window.PdfExport.safeName(cyc.cycleId)}_Filtered_Timesheet.pdf`,
