@@ -981,7 +981,8 @@ window.Views.timesheet = function (container) {
       body = filteredEntries.map(rowToArr);
     }
 
-    const foot = [
+    const isGrouped = Boolean(tf.groupBy && tf.groupBy !== 'NONE');
+    const foot = isGrouped ? null : [
       `Total (${filteredEntries.length} rows)`, '', '', '', '', '', '',
       f.minToHHMM(sTot),
       sLate ? f.minToHHMM(sLate) : '-',
@@ -998,15 +999,16 @@ window.Views.timesheet = function (container) {
   document.getElementById('tsExportExcelBtn')?.addEventListener('click', () => {
     if (!filteredEntries.length) return f.toast('No filtered rows to export.', true);
     const { head, body, foot } = buildFilteredExport();
+    const allRows = foot ? [...body, foot] : body;
     const baseName = `${window.PdfExport.safeName(cyc.cycleId)}_Filtered_Timesheet`;
     if (window.XLSX) {
-      const ws = window.XLSX.utils.aoa_to_sheet([head, ...body, foot]);
+      const ws = window.XLSX.utils.aoa_to_sheet([head, ...allRows]);
       const wb = window.XLSX.utils.book_new();
       window.XLSX.utils.book_append_sheet(wb, ws, 'Timesheet');
       window.XLSX.writeFile(wb, `${baseName}.xlsx`);
       f.toast(`Exported ${filteredEntries.length} rows to Excel.`);
     } else {
-      window.PdfExport.downloadCSV(`${baseName}.csv`, head, [...body, foot]);
+      window.PdfExport.downloadCSV(`${baseName}.csv`, head, allRows);
       f.toast(`Exported ${filteredEntries.length} rows to CSV.`);
     }
   });
@@ -1028,7 +1030,7 @@ window.Views.timesheet = function (container) {
       filename: `${window.PdfExport.safeName(cyc.cycleId)}_Filtered_Timesheet.pdf`,
       title: `${coFull} — Filtered Timesheet (${cyc.cycleId})`,
       subtitle: `Period: ${f.dateWithDay(cyc.startDate)} to ${f.dateWithDay(cyc.endDate)} | ${filteredEntries.length} of ${rows.length} rows${fltNote}`,
-      tables: [{ head, body, foot }],
+      tables: [foot ? { head, body, foot } : { head, body }],
       landscape: true
     });
   });
