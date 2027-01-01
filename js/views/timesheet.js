@@ -13,6 +13,11 @@ window.Views.timesheet = function (container) {
   const f = window.Fmt;
   const S = window.TableSort;
   const U = window.CycleUndo;
+  // Preserve page + inner table scroll position across re-renders (e.g. checkboxes, dropdowns, edits)
+  const _prevTsWrap = container.querySelector('.ts-sticky-wrap');
+  const _savedTsScroll = _prevTsWrap ? { top: _prevTsWrap.scrollTop, left: _prevTsWrap.scrollLeft } : null;
+  const _savedWinScroll = { x: window.scrollX || 0, y: window.scrollY || 0 };
+
   const cyc = st.activeCycle;
   if (!cyc) {
     container.innerHTML = `<div class="card"><p class="muted">Select or create a pay cycle from <strong>Dashboard &amp; Cycles</strong> first.</p></div>`;
@@ -896,4 +901,14 @@ window.Views.timesheet = function (container) {
       f.toast('Submitted to Checker. Maker is now view-only.');
     } catch (e) { f.toast(e.message, true); }
   });
+
+  // Restore scroll positions after DOM rebuild
+  const _newTsWrap = container.querySelector('.ts-sticky-wrap');
+  if (_newTsWrap && _savedTsScroll) {
+    _newTsWrap.scrollTop = _savedTsScroll.top;
+    _newTsWrap.scrollLeft = _savedTsScroll.left;
+  }
+  if (_savedWinScroll.x || _savedWinScroll.y) {
+    window.scrollTo(_savedWinScroll.x, _savedWinScroll.y);
+  }
 };
