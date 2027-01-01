@@ -208,6 +208,14 @@ window.Views.rules = function (container) {
           <input id="newYearInput" type="number" class="input input-sm" value="${Number(st.year) + 1}" style="width:110px;" />
           <button id="initYearBtn" class="btn btn-sky btn-sm">Initialize New Year Sheet</button>
           <button id="syncEmpFoldersBtn" class="btn btn-primary btn-sm">Sync All Employee &amp; Global Folders</button>
+          ${(st.user && st.user.isPrimaryAdmin && (st.years || []).length > 1) ? `
+            <span style="margin-left:8px;border-left:1px solid #cbd5e1;padding-left:10px;display:inline-flex;align-items:center;gap:6px;">
+              <select id="removeYearSelect" class="input input-sm" style="width:90px;">
+                ${(st.years || []).slice(1).map(y => `<option value="${f.esc(y)}" ${y === st.year ? 'selected' : ''}>${f.esc(y)}</option>`).join('')}
+              </select>
+              <button id="removeYearBtn" class="btn btn-danger btn-sm" title="Primary Admin only — unregisters year from app (keeps Google Sheet safe in Drive)">Remove Year</button>
+            </span>
+          ` : ''}
         </div>
         <p class="tiny muted mt-xs">Creates a private <code>HHH_MS_Payroll_DB_YYYY</code> spreadsheet inside your Drive <code>Payroll_Archive</code> folder.</p>
       </div>
@@ -448,6 +456,21 @@ window.Views.rules = function (container) {
       f.toast(res && res.status === 'ALREADY_EXISTS'
         ? `Year ${yr} already exists — added to dropdown.`
         : `Year ${yr} database spreadsheet initialized and added to dropdown.`);
+    } catch (e) { f.toast(e.message, true); }
+  });
+  document.getElementById('removeYearBtn')?.addEventListener('click', async () => {
+    const sel = document.getElementById('removeYearSelect');
+    const yr = String((sel && sel.value) || '').trim();
+    if (!/^\d{4}$/.test(yr)) return f.toast('Select a valid year to remove.', true);
+    if (!confirm(`Remove year ${yr} from the app?\n\nThe ${yr} Google Sheet stays safe in Drive (you can re-initialize ${yr} anytime).`)) return;
+    try {
+      const res = await window.API.call('removeYear', { year: yr, trashFile: false });
+      st.years = (res && res.years) ? res.years : st.years.filter(y => y !== yr);
+      if (st.year === yr) st.year = st.years[st.years.length - 1] || '2026';
+      const ys = document.getElementById('yearSelector');
+      if (ys) ys.innerHTML = st.years.map(y => `<option value="${y}" ${y === st.year ? 'selected' : ''}>${y}</option>`).join('');
+      await window.App.refreshBootstrap();
+      f.toast(`Year ${yr} removed from app registry.`);
     } catch (e) { f.toast(e.message, true); }
   });
   document.getElementById('syncEmpFoldersBtn')?.addEventListener('click', async () => {
