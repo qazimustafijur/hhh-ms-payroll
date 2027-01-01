@@ -180,10 +180,17 @@ window.RulesEngine = {
       const empRows = tc.filter(t => String(t.empId) === empIdStr && !String(t.remarks || '').startsWith('[AUTO-ADJ]'));
       if (!empRows.length) return;
 
-      const sum = this.computeExecutiveSummary(empRows, emp, r);
-      const beforePto = empRows.reduce((s, row) => s + Number(row.ptoMin || 0), 0);
-      const beforeSl = empRows.reduce((s, row) => s + Number(row.slMin || 0), 0);
-      const beforeLwp = empRows.reduce((s, row) => s + Number(row.lwpMin || 0), 0);
+      const waivedDays = (activeCycle.payrollOverrides && activeCycle.payrollOverrides[empIdStr] && activeCycle.payrollOverrides[empIdStr].waivedDays) || {};
+      const sum = this.computeExecutiveSummary(empRows, emp, r, waivedDays);
+      const rowLeaveMin = (row, type) => {
+        const key = type === 'PTO' ? 'ptoMin' : (type === 'SL' ? 'slMin' : 'lwpMin');
+        const explicit = Number(row[key] || 0);
+        if (explicit > 0) return explicit;
+        return String(row.status || '').toUpperCase() === type ? this.getMaxDailyLeaveMin(row.date, emp, r) : 0;
+      };
+      const beforePto = empRows.reduce((s, row) => s + rowLeaveMin(row, 'PTO'), 0);
+      const beforeSl = empRows.reduce((s, row) => s + rowLeaveMin(row, 'SL'), 0);
+      const beforeLwp = empRows.reduce((s, row) => s + rowLeaveMin(row, 'LWP'), 0);
       const beforeTotalLeave = beforePto + beforeSl + beforeLwp;
 
       const netAdjMin = sum.adjustedMin; // totalExtra - totalLate - totalEarly + appliedExempt
