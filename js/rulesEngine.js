@@ -565,11 +565,19 @@ window.RulesEngine = {
     const cycleDays = Number(rules.working_days_per_cycle || 12);
 
     let gross = 0;
+    const isNoPunch = Boolean(
+      emp.designation === 'Management' ||
+      /management|home\s*office/i.test(String(emp.designation || '')) ||
+      /home\s*office/i.test(String(emp.remarks || '')) ||
+      (emp.exceptionFlags && emp.exceptionFlags.noPunchRequired)
+    );
     if (emp.payType === 'Hourly') {
       // Show full raw totalWorkMin in Hours & Gross; meal deduction goes as negative Adjustment
       gross = Math.round((summary.totalWorkMin / 60) * Number(emp.rate || 0) * 100) / 100;
-    } else if (emp.designation === 'Management') {
-      gross = Number(emp.rate || 0);
+    } else if (isNoPunch) {
+      gross = override.workedDays !== undefined
+        ? Math.round((Number(emp.rate || 0) / cycleDays) * Number(override.workedDays) * 100) / 100
+        : Number(emp.rate || 0);
     } else {
       const days = override.workedDays !== undefined ? Number(override.workedDays) : Math.min(cycleDays, Number(summary.workedDays || 0));
       gross = Math.round((Number(emp.rate || 0) / cycleDays) * days * 100) / 100;
