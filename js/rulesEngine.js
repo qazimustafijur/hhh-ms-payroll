@@ -571,7 +571,7 @@ window.RulesEngine = {
     } else if (emp.designation === 'Management') {
       gross = Number(emp.rate || 0);
     } else {
-      const days = override.workedDays !== undefined ? Number(override.workedDays) : Math.min(cycleDays, summary.workedDays || cycleDays);
+      const days = override.workedDays !== undefined ? Number(override.workedDays) : Math.min(cycleDays, Number(summary.workedDays || 0));
       gross = Math.round((Number(emp.rate || 0) / cycleDays) * days * 100) / 100;
     }
 

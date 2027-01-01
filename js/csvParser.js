@@ -56,13 +56,21 @@ window.CsvParser = {
       const timesheet = String(r[iSheet] || '').trim();
       const isMS = /\bMS\b/i.test(timesheet);
       const isNight = /night/i.test(timesheet);
-      const rowCompany = isMS ? 'MS' : 'HHH';
-      if (cycleCompany && cycleCompany !== 'ALL' && rowCompany !== cycleCompany) continue;
+      const csvCompany = isMS ? 'MS' : 'HHH';
 
-      const emp = employees.find(e =>
-        (pid && String(e.empId) === pid) ||
-        (pname && (e.cloudName.toLowerCase() === pname.toLowerCase() || e.fullName.toLowerCase() === pname.toLowerCase()))
-      );
+      // Match employee FIRST (EmpID -> CloudName -> FullName) so our Employees Master
+      // is the source of truth even if NGTeco still lists an old company.
+      const matchFn = e =>
+        (pid && String(e.empId).trim() === pid) ||
+        (pname && (String(e.cloudName || '').toLowerCase() === pname.toLowerCase() || String(e.fullName || '').toLowerCase() === pname.toLowerCase()));
+      const emp = (pid && employees.find(e => String(e.empId).trim() === pid))
+        || employees.find(e => e.company === csvCompany && matchFn(e))
+        || employees.find(matchFn);
+
+      // Use employee's Master company when matched; fall back to NGTeco CSV company only for unmapped rows
+      const rowCompany = emp && emp.company ? String(emp.company).toUpperCase() : csvCompany;
+      if (cycleCompany && cycleCompany !== 'ALL' && rowCompany !== cycleCompany) continue;
+      const companyMismatch = Boolean(emp && emp.company && String(emp.company).toUpperCase() !== csvCompany);
 
       const abn = String(r[iAbn] || '').trim();
       const clockIn = round(r[iIn] || '');
@@ -83,7 +91,7 @@ window.CsvParser = {
         clockOut,
         status,
         ptoMin: 0, slMin: 0, lwpMin: 0,
-        remarks: abn || (emp ? '' : 'Unmapped Cloud ID')
+        remarks: abn || (companyMismatch ? `NGTeco shows ${csvCompany} (imported to ${rowCompany})` : (emp ? '' : 'Unmapped Cloud ID'))
       });
     }
     return out;
