@@ -76,16 +76,25 @@ window.RulesEngine = {
    * combining saved leaveLedger + activeCycle.timecards (deduped by empId|date|type).
    * Pass excludeRowIdx to ignore the row currently being edited.
    */
-  getLeaveBalancesMin(emp, leaveLedger, activeCycle, excludeRowIdx = -1) {
+  getLeaveBalancesMin(emp, leaveLedger, activeCycle, excludeRowIdx = -1, targetYear = '') {
     const ent = this.getLeaveEntitlementMin(emp, leaveLedger);
     if (!emp) return { cat: 'Non-exempt', ptoEntMin: 0, slEntMin: 0, ptoRemMin: 0, slRemMin: 0 };
     const empIdStr = String(emp.empId);
+    const activeYr = String(targetYear || (window.AppState && window.AppState.year) || '');
+    const rowYr = (v) => {
+      if (!v) return '';
+      if (window.DocsHelper && window.DocsHelper.normDate) return String(window.DocsHelper.normDate(v)).slice(0, 4);
+      const m = String(v).match(/\b(20\d{2})\b/);
+      return m ? m[1] : '';
+    };
     const seen = new Set();
     let ptoConsMin = 0;
     let slConsMin = 0;
 
     (leaveLedger || []).forEach(r => {
       if (String(r.EmpID) !== empIdStr) return;
+      const ry = rowYr(r.Date);
+      if (activeYr && ry && ry !== activeYr) return;
       const type = String(r.LeaveType || '').toUpperCase();
       const mins = Math.round(Number(r.Hours || 0) * 60);
       if (mins <= 0) return;
@@ -99,6 +108,8 @@ window.RulesEngine = {
       activeCycle.timecards.forEach((t, idx) => {
         if (idx === excludeRowIdx) return;
         if (String(t.empId) !== empIdStr) return;
+        const ry = rowYr(t.date);
+        if (activeYr && ry && ry !== activeYr) return;
         const ptoM = Number(t.ptoMin || 0) || (t.status === 'PTO' ? 480 : 0);
         const slM = Number(t.slMin || 0) || (t.status === 'SL' ? 480 : 0);
         if (ptoM > 0) {

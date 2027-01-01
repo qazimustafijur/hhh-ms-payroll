@@ -79,15 +79,18 @@ window.Views.leaveReports = function (container) {
   const leaveTypes = ['PTO', 'SL', 'LWP'];
   const statuses = [...new Set(['Application', 'Verbal', 'No Application', ...allLedger.map(r => String(r.ApprovalStatus || 'No Application'))])];
 
-  window._lvFilter = window._lvFilter || {
-    empIds: new Set(emps.map(e => String(e.empId))),
-    categories: new Set(categories),
-    types: new Set(leaveTypes),
-    statuses: new Set(statuses),
-    from: `${st.year}-01-01`,
-    to: `${st.year}-12-31`,
-    viewMode: 'both' // summary | individual | both
-  };
+  if (!window._lvFilter || window._lvFilterYear !== String(st.year)) {
+    window._lvFilter = {
+      empIds: new Set(emps.map(e => String(e.empId))),
+      categories: new Set(categories),
+      types: new Set(leaveTypes),
+      statuses: new Set(statuses),
+      from: `${st.year}-01-01`,
+      to: `${st.year}-12-31`,
+      viewMode: (window._lvFilter && window._lvFilter.viewMode) || 'both' // summary | individual | both
+    };
+    window._lvFilterYear = String(st.year);
+  }
   const flt = window._lvFilter;
 
   // Include new employees automatically if filter hasn't been touched
@@ -99,8 +102,9 @@ window.Views.leaveReports = function (container) {
     if (r.Category && !flt.categories.has(String(r.Category))) return false;
     if (!flt.types.has(String(r.LeaveType || '').toUpperCase())) return false;
     if (!flt.statuses.has(String(r.ApprovalStatus || 'Application'))) return false;
-    if (flt.from && String(r.Date || '') < flt.from) return false;
-    if (flt.to && String(r.Date || '') > flt.to) return false;
+    const normD = window.DocsHelper ? window.DocsHelper.normDate(r.Date) : String(r.Date || '').slice(0, 10);
+    if (flt.from && normD && normD < flt.from) return false;
+    if (flt.to && normD && normD > flt.to) return false;
     return true;
   });
 
