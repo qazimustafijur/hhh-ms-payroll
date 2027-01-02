@@ -632,6 +632,7 @@ window.Views.reports = function (container) {
     f.toast(`Downloading ${targetEmps.length} separate PDF file${targetEmps.length > 1 ? 's' : ''}...`);
   });
 
+  if (window.AutoTableSort) window.AutoTableSort.enhanceAll(container);
   if (window.TableSort && reportType === 'matrix') {
     window.TableSort.bind(container, 'matrix', () => window.Views.reports(container));
   }

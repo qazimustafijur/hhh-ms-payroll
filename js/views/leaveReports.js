@@ -335,4 +335,5 @@ window.Views.leaveReports = function (container) {
   });
 
   if (window.TableSort) window.TableSort.bind(container, 'leaveSummary', () => window.Views.leaveReports(container));
+  if (window.AutoTableSort) window.AutoTableSort.enhanceAll(container);
 };
