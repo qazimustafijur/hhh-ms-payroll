@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HHH &amp; MS Payroll System — PaperlessGo</title>
-  <link rel="stylesheet" href="css/styles.css" />
+  <script>document.write('<link rel="stylesheet" href="css/styles.css?v=' + Date.now() + '" />');</script>
+  <noscript><link rel="stylesheet" href="css/styles.css" /></noscript>
   <!-- Google Identity Services for Google Sign-In -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- jsPDF + autoTable for separate per-employee PDF downloads -->
@@ -114,23 +115,33 @@
     </div>
   </div>
 
-  <!-- Modular Frontend Scripts (order matters) -->
-  <script src="js/config.js"></script>
-  <script src="js/demoData.js"></script>
-  <script src="js/state.js?v=20261230"></script>
-  <script src="js/rulesEngine.js"></script>
-  <script src="js/csvParser.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/reports/pdfExport.js"></script>
-  <script src="js/views/dashboard.js"></script>
-  <script src="js/views/employees.js"></script>
-  <script src="js/views/timesheet.js"></script>
-  <script src="js/views/payroll.js"></script>
-  <script src="js/views/approvals.js"></script>
-  <script src="js/views/reports.js"></script>
-  <script src="js/views/leaveReports.js"></script>
-  <script src="js/views/rules.js"></script>
-  <script src="js/app.js"></script>
+  <!-- Modular Frontend Scripts (exact order preserved, always fresh) -->
+  <script>
+    (function () {
+      var v = Date.now();
+      var files = [
+        'js/config.js',
+        'js/demoData.js',
+        'js/state.js',
+        'js/rulesEngine.js',
+        'js/csvParser.js',
+        'js/api.js',
+        'js/auth.js',
+        'js/reports/pdfExport.js',
+        'js/views/dashboard.js',
+        'js/views/employees.js',
+        'js/views/timesheet.js',
+        'js/views/payroll.js',
+        'js/views/approvals.js',
+        'js/views/reports.js',
+        'js/views/leaveReports.js',
+        'js/views/rules.js',
+        'js/app.js'
+      ];
+      for (var i = 0; i < files.length; i++) {
+        document.write('<script src="' + files[i] + '?v=' + v + '"><\/script>');
+      }
+    })();
+  </script>
 </body>
 </html>
